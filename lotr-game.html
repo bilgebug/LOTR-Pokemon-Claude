@@ -1,0 +1,4042 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>LOTR Monster Quest</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0000;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+    font-family: 'Press Start 2P', monospace;
+  }
+  canvas {
+    image-rendering: pixelated;
+    display: block;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+const W = 320, H = 288;
+canvas.width = W;
+canvas.height = H;
+const scale = Math.min(Math.floor(window.innerWidth / W), Math.floor(window.innerHeight / H)) || 1;
+canvas.style.width  = W * scale + 'px';
+canvas.style.height = H * scale + 'px';
+
+let t = 0;
+let started = false;
+let blinkTimer = 0;
+let startVisible = true;
+
+// ---- PIXEL HELPERS ----
+function px(x, y, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x * 4, y * 4, 4, 4);
+}
+
+function pxRect(x, y, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x * 4, y * 4, w * 4, h * 4);
+}
+
+// ---- FIRE PARTICLES ----
+const fires = [];
+for (let i = 0; i < 60; i++) {
+  fires.push({
+    x: Math.random() * W,
+    y: H + Math.random() * 40,
+    speed: 0.3 + Math.random() * 0.7,
+    life: Math.random(),
+    size: 2 + Math.floor(Math.random() * 4),
+    sway: (Math.random() - 0.5) * 0.4,
+  });
+}
+
+function updateFires() {
+  for (const f of fires) {
+    f.y -= f.speed;
+    f.x += f.sway;
+    f.life -= 0.005;
+    if (f.life <= 0 || f.y < H * 0.55) {
+      f.x = Math.random() * W;
+      f.y = H + 4;
+      f.life = 0.8 + Math.random() * 0.2;
+      f.speed = 0.3 + Math.random() * 0.7;
+      f.size = 2 + Math.floor(Math.random() * 4);
+    }
+  }
+}
+
+function drawFires() {
+  for (const f of fires) {
+    const ratio = f.life;
+    let color;
+    if (ratio > 0.7)      color = '#fff8c0';
+    else if (ratio > 0.5) color = '#ffcc00';
+    else if (ratio > 0.3) color = '#ff6600';
+    else if (ratio > 0.15)color = '#cc2200';
+    else                  color = '#440000';
+    ctx.fillStyle = color;
+    ctx.fillRect(f.x, f.y, f.size, f.size);
+  }
+}
+
+// ---- DRAW SAURON EYE (pixel grid, matches reference) ----
+function drawEye(cx, cy, pulse) {
+  const S = 5; // pixel size
+  const bx = Math.round(cx / S);
+  const by = Math.round(cy / S);
+  const breathe = Math.sin(pulse) > 0 ? 1 : 0; // subtle 1-pixel pulse
+
+  // pixel grid map (relative coords, 0=transparent)
+  // colors: K=black, O=orange, Y=yellow, D=dark-orange, G=gray, W=white
+  const C = {
+    K: '#000000', O: '#e85000', Y: '#ffcc00',
+    D: '#b83000', G: '#666655', W: '#ffffff',
+    LY: '#ffdd88', LO: '#ff8800',
+  };
+
+  const grid = [
+    //        -8 -7 -6 -5 -4 -3 -2 -1  0  1  2  3  4  5  6  7  8
+    /* -5 */ [0,  0,  0,  0, 'D','D','D','D','D','D','D','D',  0,  0,  0,  0,  0],
+    /* -4 */ [0,  0,  0, 'D','Y','Y','Y','O','O','Y','Y','D','D',  0,  0,  0,  0],
+    /* -3 */ [0,  0, 'D','Y','LO','O','K','K','K','K','O','LO','Y','D',  0,  0,  0],
+    /* -2 */ [0, 'G','O','LO','K','K','K','K','K','K','K','K','LO','O','G',  0,  0],
+    /* -1 */ ['G','O','LO','K','K','K','K','W','K','K','K','K','K','LO','O','G',  0],
+    /*  0 */ ['G','LO','K','K','K','K','K','K','K','K','K','K','K','K','LO','G',  0],
+    /*  1 */ ['G','O','LO','K','K','K','K','K','K','K','K','K','K','LO','O','G',  0],
+    /*  2 */ [0, 'G','O','LO','K','K','K','K','K','K','K','K','LO','O','G',  0,  0],
+    /*  3 */ [0,  0, 'D','Y','LO','O','K','K','K','K','O','LO','Y','D',  0,  0,  0],
+    /*  4 */ [0,  0,  0, 'D','Y','Y','Y','O','O','Y','Y','D','D',  0,  0,  0,  0],
+    /*  5 */ [0,  0,  0,  0, 'D','D','D','D','D','D','D','D',  0,  0,  0,  0,  0],
+  ];
+
+  const startRow = -5;
+  const startCol = -8;
+
+  for (let row = 0; row < grid.length; row++) {
+    for (let col = 0; col < grid[row].length; col++) {
+      const cell = grid[row][col];
+      if (!cell || cell === 0) continue;
+      const px = (bx + startCol + col) * S;
+      const py = (by + startRow + row + breathe) * S;
+      ctx.fillStyle = C[cell];
+      ctx.fillRect(px, py, S, S);
+    }
+  }
+}
+
+function drawEllipsePixel(cx, cy, rx, ry, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function pxRectCenter(cx, cy, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(cx - w/2, cy - h/2, w, h);
+}
+
+function drawLidLines(cx, cy, pulse) {}
+
+// ---- DARK TOWER (Barad-dûr silhouette) ----
+function drawTower(cx) {
+  const col = '#0d0000';
+  // base
+  pxRectC(cx, H, 20, 60, col);
+  // middle
+  pxRectC(cx, H - 60, 14, 30, col);
+  // top spire
+  pxRectC(cx, H - 90, 8, 30, col);
+  // spike tip
+  pxRectC(cx, H - 120, 4, 10, col);
+  // battlements
+  for (let i = -3; i <= 3; i++) {
+    if (i % 2 === 0) pxRectC(cx + i * 4, H - 96, 4, 6, col);
+  }
+  // windows glowing
+  ctx.fillStyle = '#ff6600';
+  ctx.fillRect(cx - 3, H - 75, 6, 8);
+  ctx.fillRect(cx - 2, H - 55, 4, 6);
+}
+
+function pxRectC(cx, bottom, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(cx - w/2, bottom - h, w, h);
+}
+
+// ---- MOUNTAINS ----
+function drawMountains() {
+  const peaks = [
+    [20, 220], [60, 200], [100, 215], [150, 195],
+    [200, 210], [250, 200], [290, 215], [320, 205],
+  ];
+  ctx.fillStyle = '#1a0500';
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  for (const [x, y] of peaks) {
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(W, H);
+  ctx.closePath();
+  ctx.fill();
+
+  // snow caps very faint reddish tint
+  ctx.fillStyle = '#2a0800';
+  for (const [x, y] of peaks) {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 10, y + 14);
+    ctx.lineTo(x + 10, y + 14);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+// ---- TITLE TEXT (pixel style) ----
+function drawTitle() {
+  // shadow
+  ctx.fillStyle = '#3a0000';
+  ctx.font = '12px "Press Start 2P"';
+  ctx.textAlign = 'center';
+  ctx.fillText('MIDDLE-EARTH', W/2 + 2, 42);
+  ctx.fillText('MONSTER QUEST', W/2 + 2, 60);
+
+  // main
+  ctx.fillStyle = '#ff8800';
+  ctx.fillText('MIDDLE-EARTH', W/2, 40);
+  ctx.fillStyle = '#ffcc00';
+  ctx.fillText('MONSTER QUEST', W/2, 58);
+
+  // subtitle
+  ctx.fillStyle = '#cc4400';
+  ctx.font = '6px "Press Start 2P"';
+  ctx.fillText('ONE RING TO CATCH THEM ALL', W/2, 76);
+}
+
+// ---- START BUTTON ----
+function drawStartBtn() {
+  const pulse = 0.55 + 0.45 * Math.sin(t * 0.05);
+  const by = H - 68;
+  const bx = W / 2;
+
+  // outer glow
+  const glow = ctx.createRadialGradient(bx, by, 10, bx, by, 60);
+  glow.addColorStop(0,   `rgba(255,120,0,${0.18 * pulse})`);
+  glow.addColorStop(1,   'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(bx - 70, by - 20, 140, 40);
+
+
+
+  const pw = 134, ph = 26;
+  const px0 = bx - pw/2, py0 = by - ph/2;
+
+  // drop shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
+  ctx.fillRect(px0 + 3, py0 + 3, pw, ph);
+
+  // stone fill
+  ctx.fillStyle = '#1a0800';
+  ctx.fillRect(px0, py0, pw, ph);
+
+  // texture lines
+  ctx.fillStyle = '#220c00';
+  for (let i = 0; i < pw; i += 6) ctx.fillRect(px0 + i, py0, 1, ph);
+
+  // border edges
+  ctx.fillStyle = '#cc4400';
+  ctx.fillRect(px0, py0, pw, 1);
+  ctx.fillStyle = '#550000';
+  ctx.fillRect(px0, py0 + ph - 1, pw, 1);
+  ctx.fillStyle = '#993300';
+  ctx.fillRect(px0, py0, 1, ph);
+  ctx.fillStyle = '#550000';
+  ctx.fillRect(px0 + pw - 1, py0, 1, ph);
+
+  // corner diamonds
+  function runeCorner(x, y) {
+    ctx.fillStyle = `rgba(255,150,0,${0.6 + 0.4 * pulse})`;
+    ctx.fillRect(x,   y,   3, 1);
+    ctx.fillRect(x-1, y+1, 5, 1);
+    ctx.fillRect(x,   y+2, 3, 1);
+  }
+  runeCorner(px0 + 3,      py0 + 3);
+  runeCorner(px0 + pw - 6, py0 + 3);
+  runeCorner(px0 + 3,      py0 + ph - 6);
+  runeCorner(px0 + pw - 6, py0 + ph - 6);
+
+  // side runes
+  const ra = 0.4 + 0.4 * pulse;
+  ctx.fillStyle = `rgba(255,140,0,${ra})`;
+  ctx.fillRect(px0 + 10, py0 + 6,  2, 14);
+  ctx.fillRect(px0 + 10, py0 + 6,  7, 2);
+  ctx.fillRect(px0 + 10, py0 + 13, 5, 2);
+  ctx.fillRect(px0 + pw - 12, py0 + 6,  2, 14);
+  ctx.fillRect(px0 + pw - 17, py0 + 6,  7, 2);
+  ctx.fillRect(px0 + pw - 15, py0 + 13, 5, 2);
+
+  // glowing text
+  ctx.textAlign = 'center';
+  ctx.shadowColor = `rgba(255,100,0,${0.9 * pulse})`;
+  ctx.shadowBlur = 6;
+  ctx.fillStyle = '#ffcc00';
+  ctx.font = '8px "Press Start 2P"';
+  ctx.fillText('- START -', bx, by + 5);
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = `rgba(180,80,0,${0.5 + 0.3 * pulse})`;
+  ctx.font = '5px "Press Start 2P"';
+  ctx.fillText('~ one ring to rule them all ~', bx, by + ph/2 + 10);
+
+  ctx.fillStyle = '#441100';
+  ctx.font = '5px "Press Start 2P"';
+  ctx.fillText('(C) 2025 MIDDLE-EARTH GAMES', W/2, H - 8);
+}
+
+// ---- LAVA GROUND ----
+function drawLava() {
+  // lava base
+  const grad = ctx.createLinearGradient(0, H - 30, 0, H);
+  grad.addColorStop(0, '#330000');
+  grad.addColorStop(0.5, '#660000');
+  grad.addColorStop(1, '#110000');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, H - 30, W, 30);
+
+  // lava cracks
+  const lavaT = t * 0.02;
+  for (let i = 0; i < 8; i++) {
+    const lx = (i * 42 + Math.sin(lavaT + i) * 8) % W;
+    const bright = 0.5 + 0.5 * Math.sin(lavaT * 2 + i * 1.3);
+    const r = Math.floor(180 + bright * 75);
+    const g = Math.floor(bright * 80);
+    ctx.fillStyle = `rgb(${r},${g},0)`;
+    ctx.fillRect(lx, H - 12 + Math.sin(lavaT + i) * 4, 3 + i%3, 2);
+  }
+}
+
+function drawScanlines() {}
+
+// ---- SMOKE / ASH PARTICLES ----
+const ashes = [];
+for (let i = 0; i < 30; i++) {
+  ashes.push({
+    x: Math.random() * W,
+    y: Math.random() * H * 0.7,
+    speed: 0.1 + Math.random() * 0.2,
+    drift: (Math.random() - 0.5) * 0.3,
+    size: 1 + Math.floor(Math.random() * 2),
+    alpha: 0.1 + Math.random() * 0.3,
+  });
+}
+
+function drawAshes() {
+  for (const a of ashes) {
+    ctx.fillStyle = `rgba(80,20,0,${a.alpha})`;
+    ctx.fillRect(a.x, a.y, a.size, a.size);
+    a.y -= a.speed;
+    a.x += a.drift;
+    if (a.y < -4) {
+      a.y = H * 0.7 + Math.random() * 20;
+      a.x = Math.random() * W;
+    }
+  }
+}
+
+
+// ---- CHARACTERS ----
+// Each char has a cinematic phase:
+//   'door'    : door swings open (doorAngle 0 -> 1)
+//   'emerge'  : tiny char steps out of door, scale 0.3 -> 1 as y goes from doorY to finalY
+//   'walk'    : walks forward (scale already 1, y increases toward finalY)
+//   'done'    : standing still at final position
+
+const DOOR_Y   = 205;   // ground level of hobbit holes
+const FINAL_Y  = 255;   // where chars end up (foreground)
+
+const CHARS = [
+  {
+    id: 0, name: 'Aragorn', role: '???',
+    holeX: 55,                        // which hobbit hole
+    x: 55, y: DOOR_Y, scale: 0.28,
+    color1: '#5a8a30', color2: '#3a5a18', hair: '#c87820', skin: '#e8c090',
+    stats: { HP: 28, ATK: 9, DEF: 6, SPD: 7 },
+    phase: 'door', doorAngle: 0, delay: 0,
+  },
+  {
+    id: 1, name: 'Legolas', role: '???',
+    holeX: 160,
+    x: 160, y: DOOR_Y, scale: 0.28,
+    color1: '#3060a8', color2: '#1a3a78', hair: '#d0d8f0', skin: '#f0e0c8',
+    stats: { HP: 22, ATK: 11, DEF: 4, SPD: 10 },
+    phase: 'door', doorAngle: 0, delay: 55,
+  },
+  {
+    id: 2, name: 'Gimli', role: '???',
+    holeX: 260,
+    x: 260, y: DOOR_Y, scale: 0.28,
+    color1: '#704828', color2: '#402808', hair: '#201008', skin: '#d8a870',
+    stats: { HP: 35, ATK: 10, DEF: 9, SPD: 4 },
+    phase: 'door', doorAngle: 0, delay: 110,
+  },
+];
+
+let selectedChar = -1; // -1 = none selected
+let charTimer  = 0;
+let charPhase  = 0;
+let idleTimer  = 0;        // frames since all chars arrived
+let idleState  = 'wait';   // 'wait' | 'cheer' | 'freeze'
+let cheerPhase = 0;
+let allArrived = false;
+
+// Reset idle timer on any user interaction
+function resetIdle() { if (allArrived) { idleTimer = 0; idleState = 'wait'; } }
+
+// Mouse position in canvas coords
+let mouseX = -999, mouseY = -999;
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouseX = (e.clientX - rect.left) * (W / rect.width);
+  mouseY = (e.clientY - rect.top)  * (H / rect.height);
+  resetIdle();
+});
+canvas.addEventListener('mouseleave', () => { mouseX = -999; mouseY = -999; });
+canvas.addEventListener('click',      resetIdle);
+canvas.addEventListener('touchstart', resetIdle);
+
+function updateAndDrawChars() {
+  charTimer++;
+
+  // Only animate walk phase when not frozen
+  const frozen = (idleState === 'freeze');
+  if (!frozen) charPhase += 0.12;
+
+  // Check if all arrived
+  if (!allArrived && CHARS.every(c => c.phase === 'done')) {
+    allArrived = true;
+    idleTimer = 0;
+  }
+
+  // Idle / cheer / freeze logic (60fps approx)
+  if (allArrived) {
+    if (idleState === 'wait') {
+      idleTimer++;
+      if (idleTimer >= 60 * 15) { // 15 seconds
+        idleState = 'cheer';
+        cheerPhase = 0;
+      }
+    } else if (idleState === 'cheer') {
+      cheerPhase++;
+      if (cheerPhase >= 90) {   // ~1.5 sec cheer
+        idleState = 'freeze';
+      }
+    }
+    // 'freeze' stays until resetIdle()
+  }
+
+  for (const c of CHARS) {
+    if (charTimer < c.delay) continue;
+    const local = charTimer - c.delay;
+
+    if (c.phase === 'door') {
+      c.doorAngle = Math.min(1, local / 40);
+      if (c.doorAngle >= 1) c.phase = 'emerge';
+
+    } else if (c.phase === 'emerge') {
+      const prog = Math.min(1, (local - 40) / 90);
+      c.scale = 0.28 + prog * 0.72;
+      c.y     = DOOR_Y + prog * (FINAL_Y - DOOR_Y);
+      if (prog >= 1) { c.scale = 1; c.y = FINAL_Y; c.phase = 'done'; }
+    }
+
+    if (c.phase === 'door' || c.phase === 'emerge') drawDoorOpen(c.holeX, DOOR_Y, c.doorAngle);
+    drawChar(c);
+  }
+}
+
+function drawDoorOpen(cx, groundY, angle) {
+  // angle: 0=closed, 1=fully open (draws as shrinking width = perspective)
+  const doorW = 10, doorH = 12;
+  const openW = Math.round(doorW * (1 - angle * 0.85)); // perspective shrink
+  if (openW <= 0) return;
+  // re-draw door in open state (dark gap visible)
+  ctx.fillStyle = '#1a0800';
+  ctx.fillRect(cx - doorW/2, groundY - doorH, doorW, doorH);
+  // door panel (moves to left as it opens)
+  ctx.fillStyle = '#8b3a10';
+  ctx.fillRect(cx - doorW/2, groundY - doorH, openW, doorH);
+  // warm glow inside
+  if (angle > 0.3) {
+    const glow = ctx.createRadialGradient(cx, groundY - doorH/2, 0, cx, groundY - doorH/2, 10);
+    glow.addColorStop(0, `rgba(255,200,80,${0.5 * angle})`);
+    glow.addColorStop(1, 'rgba(255,180,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(cx - 12, groundY - doorH - 4, 24, doorH + 8);
+  }
+}
+
+// p(x,y,w,h,color) — shorthand pixel rect relative to ctx origin
+function p(x,y,w,h,col){ ctx.fillStyle=col; ctx.fillRect(x,y,w,h); }
+
+function drawChar(c) {
+  const s   = c.scale;
+  const cx  = Math.round(c.x);
+  const cy  = Math.round(c.y);
+  const walking  = (c.phase === 'emerge');
+  const idle     = (c.phase === 'done');
+  const frozen   = (idleState === 'freeze');
+  const cheering = (idleState === 'cheer');
+
+  const swing = frozen ? 0 : Math.sin(charPhase);
+  const bob   = walking  ? swing * 1.5 * s
+              : (idle && !frozen) ? Math.sin(charPhase * 0.5) * 0.4
+              : 0;
+
+  const legF = frozen ? 0 :  swing * 3.5 * s;
+  const legB = frozen ? 0 : -swing * 3.5 * s;
+  const cheerSwing = cheering ? Math.sin(cheerPhase * 0.18) * 10 * s : 0;
+  const armL = frozen ? 0 : (cheering ?  cheerSwing :  swing * 2.5 * s);
+  const armR = frozen ? 0 : (cheering ? -cheerSwing : -swing * 2.5 * s);
+
+  const sk = c.skin;
+  const c1 = c.color1;
+  const c2 = c.color2;
+  const hr = c.hair;
+
+  // darker shade of body color for detail
+  function darker(hex, amt=40) {
+    let n=parseInt(hex.slice(1),16);
+    let r=Math.max(0,(n>>16)-amt), g=Math.max(0,((n>>8)&0xff)-amt), b=Math.max(0,(n&0xff)-amt);
+    return `rgb(${r},${g},${b})`;
+  }
+  const c1d = darker(c1, 35);
+  const c2d = darker(c2, 25);
+  const skd = darker(sk, 20);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // ---- SELECTION RING ----
+  if (selectedChar === c.id && c.phase === 'done') {
+    const pulse = 0.5 + 0.5 * Math.sin(charPhase * 0.8);
+    ctx.strokeStyle = `rgba(255,220,50,${0.6 + 0.4*pulse})`;
+    ctx.lineWidth = 2 * s;
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 13*s, 4*s, 0, 0, Math.PI*2);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+
+  // ---- SHADOW ----
+  ctx.fillStyle = `rgba(0,0,0,${0.18 + 0.18*s})`;
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 9*s, 3*s, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  // ====== BACK LEG ======
+  const blY = bob + legB;
+  // thigh
+  p(-4*s, -14*s+blY, 4*s, 7*s, c2);
+  p(-4*s, -14*s+blY, 4*s, 2*s, c2d);   // top shadow
+  // shin
+  p(-3*s, -7*s+blY,  3*s, 7*s, c2d);
+  // boot
+  p(-4*s, -1*s+blY,  5*s, 2*s, '#2a1a0a');
+  p(-5*s,    0+blY,  6*s, 2*s, '#1a0a00');
+
+  // ====== CLOAK / CAPE (char specific) ======
+  if (c.id === 0) {
+    // Aragorn: dark ranger cloak behind body
+    p(-7*s, -28*s+bob, 3*s, 20*s, '#2a3a1a');
+    p(-7*s, -28*s+bob, 2*s, 20*s, '#1a2a0a');
+  } else if (c.id === 1) {
+    // Legolas: blue elven cloak
+    p( 5*s, -28*s+bob, 3*s, 20*s, '#1a2a5a');
+    p( 6*s, -27*s+bob, 2*s, 18*s, '#0a1a4a');
+  }
+
+  // ====== BODY ======
+  // torso base
+  p(-6*s, -26*s+bob, 12*s, 14*s, c1);
+  // chest highlight (left side lighter)
+  p(-5*s, -25*s+bob,  4*s, 5*s, c1 === '#5a8a30' ? '#6a9a40' : c1 === '#3060a8' ? '#4070b8' : '#806030');
+  // waist darker
+  p(-6*s, -14*s+bob, 12*s, 2*s, c1d);
+  // belt
+  p(-6*s, -14*s+bob, 12*s, 2*s, '#3a2010');
+  p(-2*s, -14*s+bob,  4*s, 2*s, '#887040'); // belt buckle
+
+  // character-specific torso detail
+  if (c.id === 0) {
+    // Aragorn: ranger vest/collar detail
+    p(-1*s, -26*s+bob, 2*s, 6*s, c1d);   // center seam
+    p(-3*s, -26*s+bob, 6*s, 2*s, darker(c1,50)); // collar
+  } else if (c.id === 1) {
+    // Legolas: elven tunic lines
+    p(-1*s, -26*s+bob, 2*s, 12*s, '#2050a0');
+    p(-4*s, -24*s+bob, 8*s, 1*s,  '#4080c0'); // elven trim
+    p(-4*s, -20*s+bob, 8*s, 1*s,  '#4080c0');
+  } else if (c.id === 2) {
+    // Gimli: armour plates
+    p(-5*s, -25*s+bob, 10*s, 3*s, '#888070'); // chest plate
+    p(-5*s, -25*s+bob, 10*s, 1*s, '#aaa090'); // plate highlight
+    p(-5*s, -22*s+bob, 10*s, 3*s, '#706858'); // lower plate
+    p(-1*s, -25*s+bob,  2*s, 6*s, '#555045'); // centre divide
+  }
+
+  // ====== LEFT ARM ======
+  const laY = bob + armL;
+  p(-10*s, -25*s+laY, 4*s, 6*s, c1);   // upper arm
+  p(-10*s, -25*s+laY, 4*s, 1*s, c1d);
+  p(-10*s, -19*s+laY, 3*s, 5*s, sk);   // forearm skin
+  p(-10*s, -19*s+laY, 3*s, 1*s, skd);
+
+  // ====== LEFT WEAPON / ITEM ======
+  if (c.id === 1) {
+    // Staff — held in left hand
+    const stX = -12*s, stY = -44*s + bob + armL;
+    p(stX+1*s, stY,      2*s, 30*s, '#6a4020');  // pole
+    p(stX,     stY,      1*s, 28*s, '#8a6040');  // highlight
+    // crystal orb at top
+    p(stX-1*s, stY-5*s,  6*s, 5*s, '#c0e8ff');
+    p(stX,     stY-6*s,  4*s, 2*s, '#e0f4ff');
+    p(stX+1*s, stY-4*s,  2*s, 2*s, '#ffffff');  // glint
+    p(stX-1*s, stY-5*s,  1*s, 5*s, '#80b8e0');  // left shade
+  } else if (c.id === 2) {
+    // Shield — strapped to left arm
+    const shX = -16*s, shY = -26*s + bob + armL;
+    p(shX,     shY,      8*s, 12*s, '#5a3010');  // wood base
+    p(shX+1*s, shY+1*s,  6*s, 10*s,'#6a4020');  // wood lighter
+    p(shX,     shY,      8*s, 1*s,  '#aaa090');  // top rim
+    p(shX,     shY+11*s, 8*s, 1*s,  '#aaa090');  // bottom rim
+    p(shX,     shY,      1*s, 12*s, '#aaa090');  // left rim
+    p(shX+7*s, shY,      1*s, 12*s, '#888070');  // right rim
+    // emblem: simple axe shape
+    p(shX+3*s, shY+2*s,  2*s, 8*s,  '#cc2200');
+    p(shX+1*s, shY+3*s,  6*s, 3*s,  '#cc2200');
+    p(shX+2*s, shY+2*s,  4*s, 1*s,  '#ff4422');  // highlight
+  }
+
+  // ====== RIGHT ARM ======
+  const raY = bob + armR;
+  p( 6*s, -25*s+raY, 4*s, 6*s, c1);
+  p( 6*s, -25*s+raY, 4*s, 1*s, c1d);
+  p( 7*s, -19*s+raY, 3*s, 5*s, sk);
+  p( 7*s, -19*s+raY, 3*s, 1*s, skd);
+
+  // ====== RIGHT WEAPON ======
+  if (c.id === 0) {
+    // Sword in right hand
+    const swX = 9*s, swY = -38*s + bob + armR;
+    // blade
+    p(swX,     swY,      2*s, 18*s, '#c8d8e8');
+    p(swX,     swY,      1*s, 16*s, '#e8f0f8');  // blade shine
+    p(swX+1*s, swY+2*s,  1*s, 14*s, '#8898a8');  // blade shadow
+    p(swX,     swY,      2*s, 2*s,  '#ffee88');  // pommel tip
+    // crossguard
+    p(swX-3*s, swY+16*s, 8*s, 2*s,  '#cc9900');
+    p(swX-3*s, swY+16*s, 8*s, 1*s,  '#ffcc00');
+    // grip
+    p(swX,     swY+18*s, 2*s, 5*s,  '#6a3010');
+    p(swX,     swY+18*s, 1*s, 5*s,  '#8a5030');
+    // pommel
+    p(swX-1*s, swY+23*s, 4*s, 2*s,  '#aa8820');
+  }
+
+  // ====== FRONT LEG ======
+  const flY = bob + legF;
+  p( 1*s, -14*s+flY, 4*s, 7*s, c2);
+  p( 4*s, -14*s+flY, 1*s, 7*s, c2d);  // right shade
+  p( 2*s,  -7*s+flY, 3*s, 7*s, c2d);
+  // boot
+  p( 1*s,  -1*s+flY, 5*s, 2*s, '#2a1a0a');
+  p(   0,     0+flY, 6*s, 2*s, '#1a0a00');
+
+  // ====== HEAD ======
+  const hy = -36*s + bob;
+  // neck
+  p(-2*s, -28*s+bob, 4*s, 4*s, sk);
+  // head base
+  p(-6*s,  hy,       12*s, 11*s, sk);
+  // head top round
+  p(-5*s,  hy-1*s,   10*s, 2*s,  sk);
+  // face shading — right side highlight
+  p(-5*s,  hy+1*s,    4*s, 8*s,  sk === '#e8c090' ? '#f0d0a8' : sk === '#f0e0c8' ? '#f8ecd8' : '#e8b878');
+  // chin shadow
+  p(-5*s,  hy+9*s,   10*s, 1*s,  skd);
+
+  // ====== HAIR ======
+  // top
+  p(-5*s, hy-1*s, 10*s, 3*s, hr);
+  p(-6*s, hy,      2*s, 8*s, hr);  // left side
+  // char-specific hair shape
+  if (c.id === 0) {
+    // Aragorn: shoulder-length dark hair
+    p( 4*s, hy,      3*s, 9*s, hr);
+    p(-6*s, hy+3*s,  2*s, 6*s, darker(hr,15));
+    p(-5*s, hy-1*s, 10*s, 2*s, darker(hr,10));  // hair highlight
+  } else if (c.id === 1) {
+    // Legolas: long blonde hair
+    p( 4*s, hy,      3*s, 12*s, hr);
+    p(-6*s, hy,      2*s, 12*s, hr);
+    p(-5*s, hy-1*s, 10*s, 2*s, '#e8e8b0');  // blonde highlight
+    p( 3*s, hy+8*s,  2*s,  4*s, '#d8c870');
+  } else if (c.id === 2) {
+    // Gimli: helmet!
+    p(-6*s, hy-1*s, 12*s,  4*s, '#808070');  // helmet base
+    p(-5*s, hy-2*s, 10*s,  2*s, '#a0a090');  // helmet top
+    p(-6*s, hy-1*s, 12*s,  1*s, '#c0c0b0');  // rim highlight
+    p(-1*s, hy-2*s,  2*s,  1*s, '#d0d0c0');  // crest
+    // beard!
+    p(-5*s, hy+9*s, 10*s,  5*s, '#2a1808');
+    p(-4*s, hy+10*s, 8*s,  5*s, '#3a2010');
+    p(-3*s, hy+11*s, 6*s,  4*s, '#4a2a18');
+    p(-2*s, hy+9*s,  4*s,  1*s, '#5a3a20');  // beard top highlight
+  }
+
+  // ====== EYES ======
+  // whites
+  p(-4*s, hy+4*s, 3*s, 2*s, '#e8e8d8');
+  p( 1*s, hy+4*s, 3*s, 2*s, '#e8e8d8');
+  // pupils
+  p(-3*s, hy+4*s, 2*s, 2*s, c.id===1 ? '#3a6aaa' : c.id===2 ? '#3a5a20' : '#2a1a0a');
+  p( 2*s, hy+4*s, 2*s, 2*s, c.id===1 ? '#3a6aaa' : c.id===2 ? '#3a5a20' : '#2a1a0a');
+  // eyebrows
+  p(-4*s, hy+3*s, 3*s, 1*s, darker(hr,10));
+  p( 1*s, hy+3*s, 3*s, 1*s, darker(hr,10));
+  // nose dot
+  p(-1*s, hy+6*s, 1*s, 1*s, skd);
+  // mouth
+  p(-2*s, hy+8*s, 4*s, 1*s, skd);
+  p(-1*s, hy+8*s, 2*s, 1*s, '#cc7060');  // lips
+
+  ctx.restore();
+
+  // Number label
+  if (c.phase === 'done' && c.scale > 0.9) {
+    ctx.fillStyle = '#ffcc00';
+    ctx.font = '6px "Press Start 2P"';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(0,0,0,0.9)';
+    ctx.shadowBlur = 4;
+    ctx.fillText(String(c.id + 1), cx, cy - 44 + bob);
+    ctx.shadowBlur = 0;
+  }
+}
+
+function drawContinueBtn() {
+  if (!allArrived) return; // don't show until chars arrive
+  const bw = 88, bh = 18;
+  const bx = W - bw - 6, by = H - bh - 6;
+  const active = selectedChar >= 0;
+  const pulse = active ? 0.6 + 0.4 * Math.sin(t * 0.06) : 0.3;
+
+  // shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(bx+2, by+2, bw, bh);
+
+  // bg
+  ctx.fillStyle = '#0e0a04';
+  ctx.fillRect(bx, by, bw, bh);
+
+  // border
+  const bCol = active ? `rgba(100,200,80,${0.6+0.4*pulse})` : 'rgba(80,80,60,0.4)';
+  ctx.fillStyle = bCol;
+  ctx.fillRect(bx,       by,      bw, 1);
+  ctx.fillRect(bx,       by+bh-1, bw, 1);
+  ctx.fillRect(bx,       by,      1,  bh);
+  ctx.fillRect(bx+bw-1,  by,      1,  bh);
+
+  // glow
+  ctx.fillStyle = active ? `rgba(80,180,60,${0.08*pulse})` : 'rgba(0,0,0,0)';
+  ctx.fillRect(bx+1, by+1, bw-2, bh-2);
+
+  // text
+  ctx.shadowColor = active ? `rgba(80,220,60,${0.8*pulse})` : 'rgba(0,0,0,0)';
+  ctx.shadowBlur  = active ? 4 : 0;
+  ctx.fillStyle   = active ? `rgba(160,255,120,${0.7+0.3*pulse})` : 'rgba(120,120,100,0.5)';
+  ctx.font        = '7px "Press Start 2P"';
+  ctx.textAlign   = 'center';
+  ctx.fillText('CONTINUE ►', bx + bw/2, by + 12);
+  ctx.shadowBlur  = 0;
+}
+
+
+let tooltipChar = null;
+
+function drawTooltip() {
+  tooltipChar = null;
+  for (const c of CHARS) {
+    if (c.phase !== 'done') continue;
+    const hitR = 18 * c.scale;
+    const dx = mouseX - c.x, dy = mouseY - (c.y - 16 * c.scale);
+    if (Math.abs(dx) < hitR && Math.abs(dy) < hitR * 1.5) { tooltipChar = c; break; }
+  }
+  if (!tooltipChar) return;
+
+  const c = tooltipChar;
+  const tw = 100, th = 72;
+  let tx = c.x - tw / 2;
+  let ty = c.y - 95;
+  if (tx < 2) tx = 2;
+  if (tx + tw > W - 2) tx = W - tw - 2;
+  if (ty < 2) ty = 2;
+
+  // Panel
+  ctx.fillStyle = 'rgba(10,5,0,0.88)';
+  ctx.fillRect(tx, ty, tw, th);
+  ctx.strokeStyle = '#cc6600';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, th - 1);
+  ctx.strokeStyle = '#331100';
+  ctx.strokeRect(tx + 2.5, ty + 2.5, tw - 5, th - 5);
+
+  // Name
+  ctx.fillStyle = '#ffcc00';
+  ctx.font = '6px "Press Start 2P"';
+  ctx.textAlign = 'left';
+  ctx.fillText(c.name, tx + 7, ty + 13);
+
+  // Role
+  ctx.fillStyle = '#cc6600';
+  ctx.font = '5px "Press Start 2P"';
+  ctx.fillText(c.role, tx + 7, ty + 22);
+
+  // Stats
+  const statColors = { HP: '#44cc44', ATK: '#ee4444', DEF: '#4488ee', SPD: '#eecc00' };
+  let sy = ty + 33;
+  let si = 0;
+  for (const [key, val] of Object.entries(c.stats)) {
+    const col = si % 2 === 0 ? tx + 7 : tx + 54;
+    if (si % 2 === 0 && si > 0) sy += 14;
+    ctx.fillStyle = statColors[key];
+    ctx.font = '5px "Press Start 2P"';
+    ctx.fillText(key + ':' + val, col, sy);
+    si++;
+  }
+}
+
+// ---- BATTLE SCENE ----
+
+
+
+
+
+
+
+
+
+
+function r(x,y,w,h,col){ ctx.fillStyle=col; ctx.fillRect(x,y,w,h); }
+function txt(s,x,y,col,sz){ ctx.fillStyle=col; ctx.font=sz+'px "Press Start 2P"'; ctx.textAlign='left'; ctx.fillText(s,x,y); }
+function txtC(s,x,y,col,sz){ ctx.fillStyle=col; ctx.font=sz+'px "Press Start 2P"'; ctx.textAlign='center'; ctx.fillText(s,x,y); }
+
+// ---- BSTATE ----
+const BSTATE = { phase:'msg', msgQueue:[], msgCurrent:'', msgDone:false, menuSel:0, satchelSel:0, shakeP:0, shakeE:0, flashP:0, flashE:0 };
+const BPLAYER = { name:'Aragorn', hp:30, maxhp:30, mp:15, maxmp:15, atk:9, def:3 };
+const BENEMY  = { name:'Orc Scout', hp:22, maxhp:22, atk:6, def:2 };
+const BMENU   = ['ATTACK','MAGIC','ITEM'];
+// Character item sets — loaded into BITEMS on initBattle
+const CHAR_ITEMS = [
+  // Aragorn
+  [
+    {name:'Lembas Bread', heal:15,  count:3, desc:'Elvish waybread. Restores 15 HP.'},
+    {name:'Miruvor',      boost:8,  count:3, desc:'Cordial of Imladris. Next strike +8 dmg.'},
+  ],
+  // Legolas
+  [
+    {name:'Athelas Leaf', heal:12,  count:3, desc:'Healing herb of the Dunedain. +12 HP.'},
+    {name:'Arrow of Lorien', boost:10, count:3, desc:'Blessed arrow. Next strike +10 dmg.'},
+  ],
+  // Gimli
+  [
+    {name:'Dwarf Waybread', heal:20, count:3, desc:'Hearty dwarf ration. Restores 20 HP.'},
+    {name:'Battle Draught',  boost:7, count:3, desc:'Ancient dwarf brew. Next strike +7 dmg.'},
+  ],
+];
+let BITEMS = [...CHAR_ITEMS[0]];
+let bMiruvorActive = false;
+let bt=0, beX=0, beY=0, bpX=0, bpY=0;
+let btypeIdx=0, btypeTimer=0;
+const slash = {on:false, x:0, y:0, f:0, type:'sword'}; // type: sword|arrow|axe
+
+// ---- FIRE PARTICLES ----
+const bfires=[];
+for(let i=0;i<40;i++) bfires.push({x:Math.random()*W,y:100+Math.random()*40,spd:0.4+Math.random()*0.6,life:Math.random(),sz:1+Math.floor(Math.random()*3),sw:(Math.random()-0.5)*0.3});
+function tickFires(){
+  for(const f of bfires){
+    f.y-=f.spd; f.x+=f.sw; f.life-=0.006;
+    if(f.life<=0||f.y<30){ f.x=Math.random()*W; f.y=158+Math.random()*18; f.life=0.7+Math.random()*0.3; f.spd=0.4+Math.random()*0.6; f.sz=1+Math.floor(Math.random()*3); }
+  }
+}
+function drawFires(){
+  for(const f of bfires){
+    const c=f.life>0.6?'#ffcc00':f.life>0.35?'#ff6600':f.life>0.15?'#cc2200':'#440000';
+    ctx.fillStyle=c; ctx.fillRect(f.x,f.y,f.sz,f.sz);
+  }
+}
+
+
+// ---- BATTLE PLAYER SPRITES ----
+function drawPlayerBattleSprite(ox, oy) {
+  const id = selectedChar >= 0 ? selectedChar : 0;
+  if (id === 0) drawAragornBack(ox, oy);
+  else if (id === 1) drawLegolasBack(ox, oy);
+  else if (id === 2) drawGimliBack(ox, oy);
+}
+
+// ---- LEGOLAS BACK (archer, blue cloak, bow in hand) ----
+function drawLegolasBack(ox, oy) {
+  const S=2;
+  function p(x,y,w,h,c){ r(ox+x*S,oy+y*S,w*S,h*S,c); }
+
+  // blue elven cloak
+  p(3,9,18,50,'#1a2a50');
+  p(4,8,16,50,'#243468');
+  p(6,6,12,4,'#2e3e78');
+  p(12,10,2,44,'#2a3e70');
+  p(4,12,2,40,'#141e3a');
+  p(18,12,2,40,'#141e3a');
+  // subtle shimmer lines
+  p(8,14,1,34,'#2e4280');
+  p(15,16,1,30,'#2e4280');
+
+  // hood (elven, sleek)
+  p(7,0,10,2,'#1a2a50');
+  p(5,1,14,3,'#243468');
+  p(4,3,16,4,'#2e3e78');
+  p(5,3,14,1,'#3a4e8a');
+  p(4,1,2,5,'#101828');
+  p(18,1,2,5,'#101828');
+  p(11,0,2,6,'#1e2e60');
+
+  // shoulder yoke
+  p(4,7,16,3,'#2e3e78');
+  p(5,6,14,2,'#3a4e8a');
+  p(6,6,12,1,'#4a5e9a');
+
+  // left arm (bow arm — extended forward)
+  p(2,10,4,16,'#243468');
+  p(2,24,3,5,'#c8b090'); // hand
+  // BOW — held in left hand
+  // bow limbs curve
+  p(-1,10,2,22,'#6a4820'); // bow stave
+  p(-2,10,1,4,'#8a6030'); // upper limb
+  p(-2,28,1,4,'#8a6030'); // lower limb
+  p(-3,9,2,3,'#5a3810'); // tip top
+  p(-3,29,2,3,'#5a3810'); // tip bottom
+  // bowstring
+  p(-1,12,1,18,'#d8c8a0');
+  // arrow nocked
+  p(-1,18,16,1,'#8a6030'); // arrow shaft
+  p(14,17,2,3,'#cc4422');  // arrow fletching
+  p(14,16,2,1,'#ff6644');
+  p(-2,18,2,2,'#c8c8c8');  // arrowhead
+
+  // right arm (draw arm, pulled back)
+  p(20,10,4,18,'#243468');
+  p(21,22,3,5,'#c8b090'); // draw hand
+
+  // legs
+  p(7,55,5,10,'#1e2e58');
+  p(7,55,4,9,'#283870');
+  p(8,55,2,9,'#304080');
+  p(14,55,5,10,'#1e2e58');
+  p(14,55,4,9,'#283870');
+  p(15,55,2,9,'#304080');
+
+  // boots (elven, pointed)
+  p(6,63,6,5,'#18200a');
+  p(6,63,5,4,'#20280e');
+  p(5,67,8,1,'#0c1006');
+  p(13,63,6,5,'#18200a');
+  p(13,63,5,4,'#20280e');
+  p(12,67,8,1,'#0c1006');
+
+  // shadow
+  ctx.fillStyle='rgba(0,0,0,0.20)';
+  ctx.beginPath();
+  ctx.ellipse(ox+12*S, oy+69*S, 12*S, 3*S, 0, 0, Math.PI*2);
+  ctx.fill();
+}
+
+// ---- GIMLI BACK (dwarf, heavy armour, axe raised) ----
+function drawGimliBack(ox, oy) {
+  const S=2;
+  function p(x,y,w,h,c){ r(ox+x*S,oy+y*S,w*S,h*S,c); }
+
+  // brown dwarf cloak (shorter, stockier)
+  p(3,14,18,38,'#2a1a0a');
+  p(4,12,16,38,'#3a2010');
+  p(5,12,14,1,'#4a2e18');
+  p(4,16,2,32,'#1e1008');
+  p(18,16,2,32,'#1e1008');
+  p(11,14,2,36,'#3e2212');
+
+  // armour shoulder plates
+  p(2,10,6,8,'#6a6858');
+  p(3,10,5,7,'#808070');
+  p(3,10,5,1,'#9a9a88');
+  p(16,10,6,8,'#6a6858');
+  p(16,10,5,7,'#808070');
+  p(16,10,5,1,'#9a9a88');
+
+  // armour chest plate (visible over cloak)
+  p(5,12,14,10,'#707060');
+  p(5,12,14,1,'#909080');
+  p(5,14,14,1,'#505040');
+  p(6,12,2,10,'#808070');
+  p(11,12,2,10,'#606050');
+
+  // helmet (back view — round top, neck guard)
+  p(5,2,14,10,'#686858');
+  p(6,1,12,3,'#787868');
+  p(7,0,10,2,'#888878');
+  p(5,10,14,4,'#585848'); // neck guard
+  p(5,10,14,1,'#787868');
+  // helmet ridge
+  p(11,0,2,10,'#555545');
+
+  // left arm (shield arm)
+  p(1,14,5,18,'#3a2010');
+  // SHIELD strapped to left arm
+  p(-3,12,7,16,'#4a2808');
+  p(-3,12,6,15,'#5a3410');
+  p(-2,12,3,15,'#6a4018');
+  p(-3,12,6,1,'#9a8060'); // top rim
+  p(-3,26,6,1,'#9a8060'); // bottom rim
+  p(-3,12,1,15,'#9a8060'); // left rim
+  p(3,12,1,15,'#382008');  // shadow
+  p(-2,15,4,8,'#8b1a1a'); // red emblem
+  p(-1,14,2,10,'#aa2222');
+  p(-2,19,4,1,'#cc3333'); // emblem highlight
+
+  // right arm (axe arm — raised)
+  p(18,10,5,20,'#3a2010');
+  p(19,8,4,5,'#c8b090'); // hand
+  // AXE — raised in right hand
+  p(21,0,3,28,'#5a3010');  // axe handle
+  p(21,0,1,26,'#7a4820');  // handle highlight
+  // axe head
+  p(18,-6,8,8,'#888880');  // blade body
+  p(18,-6,8,1,'#aaaaaa');  // top shine
+  p(18,-6,1,8,'#aaaaaa');  // left shine
+  p(24,-6,2,8,'#555550');  // right shadow
+  p(17,-4,2,6,'#888880');  // left beard
+  p(26,-2,2,5,'#888880');  // right hook
+  p(17,-4,1,6,'#aaaaaa');  // beard shine
+
+  // legs (short, stocky)
+  p(7,50,5,12,'#2a1a0a');
+  p(7,50,4,11,'#342010');
+  p(8,50,2,11,'#3e2818');
+  p(14,50,5,12,'#2a1a0a');
+  p(14,50,4,11,'#342010');
+  p(15,50,2,11,'#3e2818');
+
+  // heavy boots
+  p(6,60,7,6,'#1a1008');
+  p(6,60,6,5,'#221408');
+  p(6,60,3,2,'#2e1e10');
+  p(5,64,8,2,'#100a04');
+  p(13,60,7,6,'#1a1008');
+  p(13,60,6,5,'#221408');
+  p(14,60,3,2,'#2e1e10');
+  p(12,64,8,2,'#100a04');
+
+  // shadow
+  ctx.fillStyle='rgba(0,0,0,0.22)';
+  ctx.beginPath();
+  ctx.ellipse(ox+12*S, oy+67*S, 14*S, 4*S, 0, 0, Math.PI*2);
+  ctx.fill();
+}
+
+// ---- BG ----
+function drawBG(){
+  const sky=ctx.createLinearGradient(0,0,0,143); sky.addColorStop(0,'#050000'); sky.addColorStop(0.45,'#1a0300'); sky.addColorStop(1,'#330800');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,W,143);
+  ctx.fillStyle='#0d0000';
+  ctx.beginPath(); ctx.moveTo(0,143);
+  [[0,140],[28,118],[60,132],[98,110],[140,124],[180,106],[225,120],[268,108],[320,122]].forEach(([px,py])=>ctx.lineTo(px,py));
+  ctx.lineTo(320,143); ctx.closePath(); ctx.fill();
+  const lav=ctx.createLinearGradient(0,120,0,143); lav.addColorStop(0,'#1a0000'); lav.addColorStop(0.5,'#3a0800'); lav.addColorStop(1,'#0a0000');
+  ctx.fillStyle=lav; ctx.fillRect(0,155,W,33);
+  const lt=bt*0.018;
+  for(let i=0;i<10;i++){
+    const lx=(i*34+Math.sin(lt+i)*7)%W;
+    const b=0.4+0.6*Math.sin(lt*2+i*1.4);
+    ctx.fillStyle=`rgb(${Math.floor(160+b*80)},${Math.floor(b*60)},0)`;
+    ctx.fillRect(lx,168+Math.sin(lt+i)*4,2+i%3,2);
+  }
+  r(0,187,W,2,'#220800'); r(0,187,W,1,'#440e00');
+  tickFires(); drawFires();
+}
+
+// ---- ORC SPRITE ----
+function drawOrc(ox,oy){
+  // body
+  r(ox+14,oy+20,20,22,'#2a4a18'); r(ox+12,oy+18,24,22,'#3a5a20');
+  r(ox+13,oy+18,22,6,'#5a6040'); r(ox+13,oy+18,22,1,'#8a8a70'); r(ox+13,oy+24,22,1,'#3a3a28');
+  r(ox+12,oy+38,24,3,'#2a1808'); r(ox+19,oy+38,6,3,'#886030');
+  // legs+boots
+  r(ox+13,oy+40,9,16,'#2a3a18'); r(ox+24,oy+40,9,16,'#2a3a18');
+  r(ox+12,oy+54,11,5,'#1a1008'); r(ox+23,oy+54,11,5,'#1a1008');
+  r(ox+11,oy+57,12,2,'#0a0800'); r(ox+22,oy+57,12,2,'#0a0800');
+  // arms
+  r(ox+6,oy+20,8,20,'#2a3a18'); r(ox+4,oy+36,8,8,'#1a2810');
+  r(ox+34,oy+20,8,20,'#2a3a18'); r(ox+34,oy+36,8,8,'#1a2810');
+  // weapon
+  r(ox+40,oy+6,4,30,'#888880'); r(ox+40,oy+6,2,28,'#aaaaaa');
+  r(ox+37,oy+30,10,3,'#554030'); r(ox+40,oy+33,4,8,'#3a2010'); r(ox+39,oy+40,6,3,'#222010');
+  // shoulder spikes
+  r(ox+5,oy+16,3,6,'#3a3828'); r(ox+6,oy+14,2,4,'#5a5848');
+  r(ox+38,oy+16,3,6,'#3a3828'); r(ox+38,oy+14,2,4,'#5a5848');
+  // neck+head
+  r(ox+18,oy+10,12,10,'#3a5828');
+  r(ox+13,oy-3,22,14,'#4a6830'); r(ox+14,oy-5,20,4,'#2a3818');
+  // helmet
+  r(ox+12,oy-8,24,7,'#4a4838'); r(ox+11,oy-7,26,3,'#6a6858');
+  r(ox+11,oy-8,26,1,'#8a8870'); r(ox+19,oy-10,10,3,'#5a5848');
+  r(ox+22,oy-8,4,10,'#3a3828'); // nasal guard
+  // eyes
+  r(ox+16,oy+1,5,3,'#cc2200'); r(ox+26,oy+1,5,3,'#cc2200');
+  r(ox+17,oy+1,3,2,'#ff4400'); r(ox+27,oy+1,3,2,'#ff4400');
+  r(ox+18,oy+1,1,1,'#ff8800');
+  // tusks+nose
+  r(ox+18,oy+9,3,5,'#e8dda0'); r(ox+27,oy+9,3,5,'#e8dda0');
+  r(ox+20,oy+5,8,4,'#2a3818'); r(ox+21,oy+6,2,2,'#1a2010'); r(ox+25,oy+6,2,2,'#1a2010');
+  r(ox+15,oy+2,1,6,'#1a0808'); // scar
+}
+
+// ---- ARAGORN BACK (high quality pixel art) ----
+function drawAragornBack(ox,oy){
+  // Each r() call = 1 pixel block. S=2 so each "pixel" is 2x2 for crispness at this scale.
+  const S=2;
+  function p(x,y,w,h,c){ r(ox+x*S,oy+y*S,w*S,h*S,c); }
+
+  // ---- SHIELD (left side, strapped to back) ----
+  p(-1,14, 5,13,'#4a2808'); // shield body dark
+  p(-1,14, 4,12,'#5a3410'); // shield body
+  p(0, 14, 2,12,'#6a4018'); // shield highlight left
+  p(-1,14, 4, 1,'#9a8060'); // top rim metal
+  p(-1,25, 4, 1,'#9a8060'); // bottom rim metal
+  p(-1,14, 1,12,'#9a8060'); // left rim metal
+  p(3, 14, 1,12,'#3a2008'); // right shadow
+  p(0, 17, 3, 5,'#8b1a1a'); // red emblem
+  p(1, 16, 1, 7,'#aa2222'); // emblem center
+  p(0, 19, 3, 1,'#cc3333'); // emblem highlight
+
+  // ---- CLOAK BACK (main body) ----
+  // deep shadow edges
+  p(3, 8, 2,52,'#1a0c04');
+  p(22,8, 2,52,'#1a0c04');
+  // cloak base layer (darkest)
+  p(4, 9,18,50,'#241208');
+  // main cloak
+  p(5, 8,16,50,'#32180c');
+  // center spine highlight
+  p(12,10, 2,46,'#3e2010');
+  p(13,10, 1,46,'#4a2814');
+  // left fold shadow
+  p(5, 12, 3,40,'#281008');
+  p(5, 12, 2,40,'#201008');
+  // right fold shadow
+  p(18,12, 3,40,'#281008');
+  p(19,12, 2,40,'#201008');
+  // subtle fabric folds (lighter streaks)
+  p(8, 14, 1,36,'#3c1e0e');
+  p(16,14, 1,36,'#3c1e0e');
+  p(10,18, 1,28,'#422010');
+  p(15,20, 1,24,'#3c1e0e');
+  // cloak bottom hem
+  p(5, 56, 2, 2,'#281408');
+  p(7, 57, 2, 1,'#241008');
+  p(18,56, 2, 2,'#281408');
+  p(16,57, 2, 1,'#241008');
+
+  // ---- SHOULDER YOKE ----
+  p(4, 7,18, 3,'#3e2010'); // yoke base
+  p(5, 6,16, 2,'#4a2814'); // yoke top
+  p(6, 6,14, 1,'#562e18'); // yoke highlight
+  // shoulder width bumps
+  p(3, 8, 3, 4,'#2e1408'); // left shoulder drop
+  p(20, 8, 3, 4,'#2e1408'); // right shoulder drop
+
+  // ---- HOOD ----
+  p(6,  0,14, 2,'#2a1408'); // hood top back
+  p(5,  1,16, 3,'#32180c'); // hood upper
+  p(4,  3,18, 4,'#3a1e10'); // hood lower band
+  p(5,  3,16, 1,'#4a2814'); // hood highlight strip
+  // hood sides (deep shadow)
+  p(4,  1, 3, 6,'#1c0c06');
+  p(19, 1, 3, 6,'#1c0c06');
+  // hood center crease
+  p(12, 0, 2, 7,'#281408');
+  // hood rim fold
+  p(6,  6, 3, 2,'#241008');
+  p(17, 6, 3, 2,'#241008');
+
+  // ---- RIGHT ARM (sword arm, right side) ----
+  p(21,10, 4,18,'#32180c'); // arm under cloak
+  p(22,10, 2,18,'#3c1e0e'); // arm highlight
+  p(21,26, 4, 6,'#c0a870'); // hand/wrist skin peek
+  p(22,26, 2, 4,'#d4bc88');
+
+  // ---- SWORD (right hand, partially drawn) ----
+  // handle
+  p(23,28, 2, 6,'#5a3010');
+  p(23,28, 1, 6,'#7a4820'); // grip highlight
+  // wrapped grip detail
+  p(23,29, 2, 1,'#3a2008');
+  p(23,31, 2, 1,'#3a2008');
+  p(23,33, 2, 1,'#3a2008');
+  // crossguard
+  p(20,33, 8, 2,'#c8a030'); // gold guard
+  p(20,33, 8, 1,'#e8c040'); // guard top shine
+  p(21,34, 6, 1,'#a88020'); // guard shadow
+  // blade (extending downward — coming over right shoulder)
+  p(23,20, 2,10,'#b8c8d8'); // blade body
+  p(23,20, 1,10,'#d8e8f0'); // blade left shine
+  p(24,21, 1, 8,'#8898a8'); // blade right shadow
+  p(23,18, 2, 3,'#d0e0f0'); // blade tip upper
+  p(23,17, 2, 2,'#e8f0f8'); // blade tip bright
+  p(23,16, 1, 2,'#f4f8fc'); // very tip
+
+  // ---- LEFT ARM (shield arm) ----
+  p(2, 10, 4,18,'#32180c');
+  p(3, 10, 2,16,'#3c1e0e');
+
+  // ---- LEGS ----
+  // left leg
+  p(7, 55, 5,10,'#221208'); // dark trouser
+  p(7, 55, 4, 9,'#2c1810');
+  p(8, 55, 2, 9,'#361e14'); // highlight
+  // right leg
+  p(14,55, 5,10,'#221208');
+  p(14,55, 4, 9,'#2c1810');
+  p(15,55, 2, 9,'#361e14');
+
+  // ---- BOOTS ----
+  // left boot
+  p(6, 63, 6, 5,'#18100a'); // boot base
+  p(6, 63, 5, 4,'#201408');
+  p(6, 63, 3, 2,'#281c10'); // highlight
+  p(5, 66, 7, 2,'#100a06'); // sole
+  p(5, 67, 8, 1,'#0c0804'); // sole bottom
+  // right boot
+  p(14,63, 6, 5,'#18100a');
+  p(14,63, 5, 4,'#201408');
+  p(15,63, 3, 2,'#281c10');
+  p(13,66, 7, 2,'#100a06');
+  p(13,67, 8, 1,'#0c0804');
+
+  // ---- GROUND SHADOW ----
+  ctx.fillStyle='rgba(0,0,0,0.22)';
+  ctx.beginPath();
+  ctx.ellipse(ox+12*S, oy+69*S, 13*S, 4*S, 0, 0, Math.PI*2);
+  ctx.fill();
+}
+
+// ---- HP BAR ----
+function hpBar(bx,by,bw,hp,maxhp){
+  r(bx,by,bw,6,'#1a0800'); r(bx,by,bw,1,'#330000');
+  const ratio=Math.max(0,hp/maxhp), fw=Math.floor(bw*ratio);
+  const col=ratio>0.5?'#44cc44':ratio>0.25?'#cccc00':'#cc2200';
+  r(bx,by+1,fw,4,col);
+  if(fw>2) r(bx,by+1,fw,1,'rgba(255,255,255,0.25)');
+}
+
+function card(x,y,w,h){
+  r(x+2,y+2,w,h,'rgba(0,0,0,0.5)');
+  r(x,y,w,h,'#110500');
+  r(x,y,w,1,'#cc4400'); r(x,y+h-1,w,1,'#440000');
+  r(x,y,1,h,'#882200'); r(x+w-1,y,1,h,'#440000');
+}
+
+// ---- BENEMY CARD ----
+function drawEnemyCard(){
+  // top-LEFT card (enemy is on the right, card is on the left — Pokemon Gold style)
+  const x=6, y=10, w=120, h=28;
+  r(x+2,y+2,w,h,'rgba(0,0,0,0.6)');
+  r(x,y,w,h,'#110500');
+  r(x,y,w,1,'#993300'); r(x,y+h,w,1,'#330000');
+  r(x,y,1,h,'#662200'); r(x+w,y,1,h+1,'#330000');
+
+  // name
+  txt(BENEMY.name, x+5, y+11, '#eecc88', 8);
+
+  // HP bar
+  const bx=x+5, by=y+15, bw=w-10;
+  txt('HP', bx, by+6, '#aa5500', 6);
+  r(bx+18,by,bw-18,6,'#1a0800');
+  const ratio=Math.max(0,BENEMY.hp/BENEMY.maxhp);
+  const fw=Math.floor((bw-18)*ratio);
+  const col=ratio>0.5?'#44cc44':ratio>0.25?'#cccc00':'#cc2200';
+  r(bx+18,by+1,fw,4,col);
+  if(fw>2) r(bx+18,by+1,fw,1,'rgba(255,255,255,0.2)');
+  // hp numbers
+  txt(`${BENEMY.hp}/${BENEMY.maxhp}`, bx+18+bw-18-28, by+14, '#888888', 6);
+
+  if(BSTATE.flashE>0){ r(x,y,w,h,`rgba(255,255,255,${BSTATE.flashE*0.07})`); BSTATE.flashE--; }
+}
+
+// ---- BPLAYER CARD ----
+function drawPlayerCard(){
+  // bottom-RIGHT card (player is on the left, card is on the right — Pokemon Gold style)
+  const x=W-126, y=148, w=120, h=36;
+  r(x+2,y+2,w,h,'rgba(0,0,0,0.6)');
+  r(x,y,w,h,'#110500');
+  r(x,y,w,1,'#993300'); r(x,y+h,w,1,'#330000');
+  r(x,y,1,h,'#662200'); r(x+w,y,1,h+1,'#330000');
+
+  // name + level
+  txt(BPLAYER.name, x+5, y+11, '#eecc88', 8);
+  txt('Lv5', x+w-26, y+11, '#aa8844', 6);
+
+  // HP bar
+  const bx=x+5, by=y+16, bw=w-10;
+  txt('HP', bx, by+6, '#aa5500', 6);
+  r(bx+18,by,bw-18,6,'#1a0800');
+  const hpR=Math.max(0,BPLAYER.hp/BPLAYER.maxhp);
+  const hfw=Math.floor((bw-18)*hpR);
+  const hcol=hpR>0.5?'#44cc44':hpR>0.25?'#cccc00':'#cc2200';
+  r(bx+18,by+1,hfw,4,hcol);
+  if(hfw>2) r(bx+18,by+1,hfw,1,'rgba(255,255,255,0.2)');
+  txt(`${BPLAYER.hp}/${BPLAYER.maxhp}`, bx+18+bw-18-28, by+14, '#aaaaaa', 6);
+
+  // MP bar
+  const my2=by+16, mbw=bw-18;
+  txt('MP', bx, my2+5, '#336699', 6);
+  r(bx+18,my2,mbw,5,'#0a0818');
+  const mfw=Math.floor(mbw*(BPLAYER.mp/BPLAYER.maxmp));
+  r(bx+18,my2+1,mfw,3,'#4488ff');
+
+  if(BSTATE.flashP>0){ r(x,y,w,h,`rgba(255,80,0,${BSTATE.flashP*0.08})`); BSTATE.flashP--; }
+}
+
+// ---- SLASH EFFECT ----
+function drawSlash(){
+  if(!slash.on) return;
+  slash.f++;
+  const f = slash.f;
+  const cx = slash.x, cy = slash.y;
+  if(slash.type==='arrow') { drawArrowAnim(cx,cy,f); return; }
+  if(slash.type==='axe')   { drawAxeAnim(cx,cy,f);   return; }
+
+  ctx.save();
+
+  // Phase 1 (f 1-6): bright white impact flash on enemy
+  if(f <= 6){
+    const a = 1 - (f-1)/6;
+    ctx.globalAlpha = a * 0.85;
+    // big white impact circle
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(cx+22, cy+24, 18, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#ffee88';
+    ctx.beginPath(); ctx.arc(cx+22, cy+24, 10, 0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // Phase 2 (f 4-18): diagonal slash lines
+  if(f >= 4 && f <= 18){
+    const a = Math.max(0, 1 - (f-4)/14);
+    ctx.globalAlpha = a;
+    // main slash — thick diagonal
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx + 4,  cy + 4);
+    ctx.lineTo(cx + 38, cy + 40);
+    ctx.stroke();
+    // second parallel slash
+    ctx.strokeStyle = '#e8f0ff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx + 12, cy + 2);
+    ctx.lineTo(cx + 44, cy + 36);
+    ctx.stroke();
+    // third thin slash
+    ctx.strokeStyle = '#ffcc44';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx,      cy + 14);
+    ctx.lineTo(cx + 30, cy + 48);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Phase 3 (f 6-22): spark particles flying off
+  if(f >= 6 && f <= 22){
+    const sparks = [
+      {dx:1.8, dy:-1.2}, {dx:-1.4, dy:-2.0}, {dx:2.2, dy:0.4},
+      {dx:-0.8, dy:1.8}, {dx:1.2, dy:2.0},   {dx:-2.0, dy:-0.6},
+      {dx:0.6, dy:-2.4}, {dx:2.4, dy:1.2},
+    ];
+    const age = f - 6;
+    for(const sp of sparks){
+      const sx = cx + 22 + sp.dx * age * 2.5;
+      const sy = cy + 24 + sp.dy * age * 2.5;
+      const sa = Math.max(0, 1 - age/16);
+      ctx.globalAlpha = sa;
+      ctx.fillStyle = age < 6 ? '#ffffff' : age < 10 ? '#ffcc44' : '#ff8800';
+      ctx.fillRect(sx, sy, 3, 3);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.restore();
+  if(slash.f >= 22){ slash.on=false; slash.f=0; }
+}
+
+// ---- ARROW ANIMATION (Legolas) ----
+function drawArrowAnim(cx, cy, f){
+  ctx.save();
+  // Phase 1 (1-8): arrow flies across screen
+  if(f <= 10){
+    const prog = (f-1) / 9;
+    const ax = 14 + prog * (cx + 10 - 14); // from left edge to enemy
+    const ay = 90 + Math.sin(prog * Math.PI) * (-20); // arc
+    const alpha = f <= 8 ? 1 : 1-(f-8)/2;
+    ctx.globalAlpha = alpha;
+    // arrow shaft
+    ctx.fillStyle = '#8a6030';
+    ctx.fillRect(ax-12, ay, 18, 2);
+    // arrowhead
+    ctx.fillStyle = '#c8c8c8';
+    ctx.fillRect(ax+4,  ay-1, 5, 4);
+    ctx.fillStyle = '#e0e0e0';
+    ctx.fillRect(ax+6,  ay,   3, 2);
+    // fletching
+    ctx.fillStyle = '#cc4422';
+    ctx.fillRect(ax-14, ay-2, 4, 2);
+    ctx.fillRect(ax-14, ay+2, 4, 2);
+    ctx.globalAlpha = 1;
+  }
+  // Phase 2 (8-16): impact flash + sparks
+  if(f >= 8 && f <= 20){
+    const age = f-8;
+    const a = Math.max(0, 1-age/12);
+    ctx.globalAlpha = a * 0.9;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(cx+22, cy+20, 14, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#aaddff';
+    ctx.beginPath(); ctx.arc(cx+22, cy+20, 8,  0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+    // sparks
+    const sparks = [{dx:2,dy:-1},{dx:-1,dy:-2},{dx:2,dy:1},{dx:-2,dy:1},{dx:1,dy:2},{dx:-1,dy:2}];
+    for(const sp of sparks){
+      const sx = cx+22 + sp.dx*age*3;
+      const sy = cy+20 + sp.dy*age*3;
+      ctx.globalAlpha = Math.max(0, 1-age/12);
+      ctx.fillStyle = age<5 ? '#ffffff' : '#88ccff';
+      ctx.fillRect(sx, sy, 3, 3);
+    }
+    ctx.globalAlpha=1;
+  }
+  ctx.restore();
+  if(f >= 20){ slash.on=false; slash.f=0; }
+}
+
+// ---- AXE ANIMATION (Gimli) ----
+function drawAxeAnim(cx, cy, f){
+  ctx.save();
+  // Phase 1 (1-8): axe swoops down (arc from top-left to impact)
+  if(f <= 10){
+    const prog = (f-1)/9;
+    const ax = cx - 30 + prog * 38;
+    const ay = cy - 20 + prog * 36;
+    const rot = -1.2 + prog * 1.8; // rotation
+    ctx.globalAlpha = 1;
+    ctx.translate(ax, ay);
+    ctx.rotate(rot);
+    // axe head
+    ctx.fillStyle = '#888880';
+    ctx.fillRect(-8, -6, 16, 12);
+    ctx.fillStyle = '#aaaaaa';
+    ctx.fillRect(-8, -6, 16, 2);
+    ctx.fillStyle = '#555550';
+    ctx.fillRect(6, -6, 2, 12);
+    // handle
+    ctx.fillStyle = '#5a3010';
+    ctx.fillRect(-2, 4, 4, 18);
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.globalAlpha=1;
+  }
+  // Phase 2 (8-22): heavy impact — shockwave rings
+  if(f >= 8 && f <= 22){
+    const age = f-8;
+    const a = Math.max(0, 1-age/14);
+    // shockwave rings expanding
+    for(let ring=0; ring<3; ring++){
+      const rAge = age - ring*3;
+      if(rAge < 0) continue;
+      const rRadius = rAge * 5 + 8;
+      const rAlpha = Math.max(0, 1-rAge/11) * a;
+      ctx.globalAlpha = rAlpha;
+      ctx.strokeStyle = ring===0?'#ffffff':ring===1?'#ffcc44':'#ff8800';
+      ctx.lineWidth = 3-ring;
+      ctx.beginPath(); ctx.arc(cx+20, cy+24, rRadius, 0, Math.PI*2); ctx.stroke();
+    }
+    ctx.globalAlpha=1;
+    // debris chunks
+    const chunks=[{dx:1.5,dy:-2},{dx:-2,dy:-1.5},{dx:2,dy:1},{dx:-1,dy:2},{dx:2.5,dy:0}];
+    for(const ch of chunks){
+      const sx=cx+20+ch.dx*age*2.5, sy=cy+24+ch.dy*age*2.5;
+      ctx.globalAlpha=Math.max(0,1-age/14);
+      ctx.fillStyle=age<5?'#cc8844':'#884422';
+      ctx.fillRect(sx,sy,4,4);
+    }
+    ctx.globalAlpha=1;
+    // impact flash center
+    if(age<5){
+      ctx.globalAlpha=(5-age)/5*0.8;
+      ctx.fillStyle='#ffffff';
+      ctx.beginPath(); ctx.arc(cx+20,cy+24,16-age*2,0,Math.PI*2); ctx.fill();
+      ctx.globalAlpha=1;
+    }
+  }
+  ctx.restore();
+  if(f >= 22){ slash.on=false; slash.f=0; }
+}
+
+
+// ---- POKEMON-STYLE BOX HELPER ----
+// Dark stone with thick pixel border — Mordor flavor
+function pokeBox(x, y, w, h){
+  // outer shadow
+  r(x+3, y+3, w, h, '#000000');
+  // main bg — dark warm stone
+  r(x, y, w, h, '#1a0d04');
+  // thick outer border (3px each side)
+  // top
+  r(x,   y,   w, 3, '#cc5500');
+  r(x,   y,   w, 1, '#ff7722');   // top shine
+  // bottom
+  r(x,   y+h-3, w, 3, '#330800');
+  r(x,   y+h-1, w, 1, '#110200');  // bottom deep shadow
+  // left
+  r(x,   y,   3, h, '#aa3300');
+  r(x,   y,   1, h, '#dd4400');   // left shine
+  // right
+  r(x+w-3, y, 3, h, '#330800');
+  r(x+w-1, y, 1, h, '#110200');  // right deep shadow
+  // inner bg (slightly lighter)
+  r(x+3, y+3, w-6, h-6, '#150a02');
+  // inner top highlight
+  r(x+3, y+3, w-6, 1, '#2a1408');
+}
+
+// ---- SATCHEL SUBMENU ----
+function drawSatchel(){
+  pokeBox(4, PY+4, W-8, H-PY-8);
+  const bx=4, by=PY+4, bw=W-8, bh=H-PY-8;
+
+  // title
+  ctx.fillStyle='#cc8844'; ctx.font='8px "Press Start 2P"'; ctx.textAlign='left';
+  ctx.fillText('SATCHEL', bx+10, by+14);
+
+  // divider
+  r(bx+4, by+18, bw-8, 1, '#553300');
+
+  // items
+  for(let i=0;i<BITEMS.length;i++){
+    const iy = by+30 + i*18;
+    const sel = BSTATE.satchelSel===i;
+    const empty = BITEMS[i].count<=0;
+    ctx.font='8px "Press Start 2P"'; ctx.textAlign='left';
+    if(sel && !empty){ ctx.fillStyle='#e8e0cc'; ctx.fillText('►', bx+10, iy); }
+    ctx.fillStyle = empty ? '#554433' : sel ? '#ffffff' : '#bbaa99';
+    ctx.fillText(BITEMS[i].name, bx+24, iy);
+    // count
+    ctx.fillStyle = empty ? '#443322' : '#aa8866';
+    ctx.fillText('x'+BITEMS[i].count, bx+bw-30, iy);
+  }
+
+  // desc of selected item
+  const selItem = BITEMS[BSTATE.satchelSel];
+  if(selItem){
+    r(bx+4, by+bh-24, bw-8, 1, '#553300');
+    ctx.fillStyle='#887766'; ctx.font='7px "Press Start 2P"'; ctx.textAlign='left';
+    ctx.fillText(selItem.desc, bx+10, by+bh-10);
+  }
+
+  // back hint
+  ctx.fillStyle='#554433'; ctx.font='7px "Press Start 2P"';
+  ctx.textAlign='right';
+  ctx.fillText('[X] back', bx+bw-8, by+14);
+}
+
+// ---- PANEL ----
+const PY=188;
+function drawPanel(){
+  if(BSTATE.phase==='menu') drawMenu();
+  else if(BSTATE.phase==='satchel') drawSatchel();
+  else drawMsg();
+}
+
+// ---- MSG BOX (Pokemon Gold style: full-width single box) ----
+function drawMsg(){
+  pokeBox(4, PY+4, W-8, H-PY-8);
+  const msg=BSTATE.msgCurrent;
+  if(!msg) return;
+  if(btypeIdx<msg.length){ btypeTimer++; if(btypeTimer%2===0) btypeIdx++; }
+  else BSTATE.msgDone=true;
+  const vis=msg.slice(0,btypeIdx);
+  const words=vis.split(' ');
+  let l1='',l2='';
+  for(const w of words){ if((l1+w).length<=26) l1+=(l1?' ':'')+w; else l2+=(l2?' ':'')+w; }
+  txt(l1, 14, PY+20, '#e8e0cc', 8);
+  if(l2) txt(l2, 14, PY+34, '#e8e0cc', 8);
+  // blinking down arrow
+  if(BSTATE.msgDone && Math.floor(bt/18)%2===0){
+    ctx.fillStyle='#e8e0cc';
+    ctx.font='8px "Press Start 2P"';
+    ctx.textAlign='center';
+    ctx.fillText('▼', W/2, H-10);
+  }
+}
+
+// ---- BMENU ----
+function drawMenu(){
+  // single big box
+  pokeBox(4, PY+4, W-8, H-PY-8);
+  const bx=4, by=PY+4, bw=W-8, bh=H-PY-8;
+
+  // left: prompt
+  txt('Choose your', bx+10, by+18, '#e8e0cc', 8);
+  txt('fate...', bx+10, by+32, '#e8e0cc', 8);
+
+  // vertical divider
+  r(W/2+10, by+6, 1, bh-12, '#553300');
+
+  // right: items alt alta
+  const items = ['STRIKE','SORCERY','SATCHEL'];
+  const rx = W/2+22;
+  const startY = by+16;
+  const gap = 16;
+  for(let i=0;i<3;i++){
+    const iy = startY + i*gap;
+    const sel = BSTATE.menuSel===i;
+    ctx.font='8px "Press Start 2P"'; ctx.textAlign='left';
+    if(sel){ ctx.fillStyle='#e8e0cc'; ctx.fillText('►', rx, iy); }
+    ctx.fillStyle = sel?'#ffffff':'#bbaa99';
+    ctx.fillText(items[i], rx+14, iy);
+  }
+}
+  
+// ---- LOGIC ----
+function useSatchelItem(){
+  const item = BITEMS[BSTATE.satchelSel];
+  if(!item || item.count<=0){ qMsg('None left!'); BSTATE.phase='menu'; nextMsg(); return; }
+  item.count--;
+  if(item.heal){
+    BPLAYER.hp = Math.min(BPLAYER.maxhp, BPLAYER.hp + item.heal);
+    qMsg('Used ' + item.name + '!');
+    qMsg('Restored ' + item.heal + ' HP!');
+  } else if(item.boost){
+    bMiruvorActive = true;
+    qMsg('Used ' + item.name + '!');
+    qMsg('Next strike empowered!');
+  }
+  BSTATE.phase = 'msg';
+  if(BENEMY.hp>0) setTimeout(()=>{ doEnemyAttack(); nextMsg(); }, 900);
+  nextMsg();
+}
+
+function qMsg(m){ BSTATE.msgQueue.push(m); }
+function nextMsg(){
+  if(BSTATE.msgQueue.length){ BSTATE.msgCurrent=BSTATE.msgQueue.shift(); btypeIdx=0; btypeTimer=0; BSTATE.msgDone=false; BSTATE.phase='msg'; }
+  else BSTATE.phase='menu';
+}
+
+function doPlayerAttack(){
+  const bonus = bMiruvorActive ? 8 : 0;
+  if(bMiruvorActive){ bMiruvorActive=false; }
+  const dmg=Math.max(1,BPLAYER.atk+bonus-BENEMY.def+Math.floor(Math.random()*4));
+  BENEMY.hp=Math.max(0,BENEMY.hp-dmg);
+  BSTATE.shakeE=12; BSTATE.flashE=14;
+  const atkTypes = ['sword','arrow','axe'];
+  slash.on=true; slash.x=beX+5; slash.y=beY+10; slash.f=0;
+  slash.type = atkTypes[selectedChar >= 0 ? selectedChar : 0];
+  const atkNames = [
+    [BPLAYER.name, 'slashes with Anduril!'],
+    [BPLAYER.name, 'fires an arrow!'],
+    [BPLAYER.name, 'swings his axe!'],
+  ];
+  const charIdx2 = selectedChar >= 0 ? selectedChar : 0;
+  qMsg(atkNames[charIdx2][0] + ' ' + atkNames[charIdx2][1]);
+  qMsg(`Orc took ${dmg} dmg!`);
+  if(BENEMY.hp<=0) qMsg('Orc Scout defeated!');
+}
+
+function doEnemyAttack(){
+  const dmg=Math.max(1,BENEMY.atk-BPLAYER.def+Math.floor(Math.random()*3));
+  BPLAYER.hp=Math.max(0,BPLAYER.hp-dmg);
+  BSTATE.shakeP=12; BSTATE.flashP=14;
+  qMsg(`Orc used Slash!`); qMsg(`Aragorn took ${dmg} dmg!`);
+  if(BPLAYER.hp<=0) qMsg(BPLAYER.name+' was defeated...');
+}
+
+function doAction(){
+  if(BSTATE.menuSel===0){
+    doPlayerAttack();
+    if(BENEMY.hp>0) setTimeout(()=>{ doEnemyAttack(); nextMsg(); },900);
+  } else if(BSTATE.menuSel===1){
+    if(BPLAYER.mp>=4){ BPLAYER.mp-=4; BPLAYER.hp=Math.min(BPLAYER.maxhp,BPLAYER.hp+10); qMsg('Used Athelas!'); qMsg('Restored 10 HP!'); }
+    else qMsg('Not enough MP!');
+    if(BENEMY.hp>0) setTimeout(()=>{ doEnemyAttack(); nextMsg(); },900);
+  } else {
+    // open satchel submenu
+    BSTATE.phase = 'satchel';
+    BSTATE.satchelSel = 0;
+    return;
+  }
+  nextMsg();
+}
+
+// ---- INPUT ----
+// Cheat: → → ← ← instant win in any battle
+let battleCheatSeq = [];
+document.addEventListener('keydown', e => {
+  if(scene !== 'battle' && scene !== 'boss') return;
+  battleCheatSeq.push(e.key);
+  if(battleCheatSeq.length > 4) battleCheatSeq.shift();
+  if(battleCheatSeq.length===4 &&
+     battleCheatSeq[0]==='ArrowRight' && battleCheatSeq[1]==='ArrowRight' &&
+     battleCheatSeq[2]==='ArrowLeft'  && battleCheatSeq[3]==='ArrowLeft'){
+    battleCheatSeq = [];
+    if(scene==='battle'){
+      BENEMY.hp=0;
+      qMsg('Cheat!'); qMsg('Enemy defeated!');
+      nextMsg();
+    } else if(scene==='boss'){
+      boss_SAURON.hp=0;
+      boss_SAURON.phase=3;
+      boss_qMsg('Cheat!'); boss_qMsg('Sauron is defeated!'); boss_qMsg('The One Ring is destroyed!');
+      boss_nextMsg();
+    }
+  }
+});
+
+document.addEventListener('keydown',e=>{
+  if(BSTATE.phase==='msg'&&BSTATE.msgDone&&(e.key==='z'||e.key==='Enter'||e.key===' ')){ nextMsg(); return; }
+  if(BSTATE.phase==='satchel'){
+    if(e.key==='ArrowUp'||e.key==='w')   BSTATE.satchelSel=(BSTATE.satchelSel+BITEMS.length-1)%BITEMS.length;
+    if(e.key==='ArrowDown'||e.key==='s') BSTATE.satchelSel=(BSTATE.satchelSel+1)%BITEMS.length;
+    if(e.key==='z'||e.key==='Enter'||e.key===' ') useSatchelItem();
+    if(e.key==='x'||e.key==='Escape') BSTATE.phase='menu';
+    return;
+  }
+  if(BSTATE.phase!=='menu') return;
+  if(e.key==='ArrowUp'||e.key==='w')    BSTATE.menuSel=(BSTATE.menuSel+2)%3;
+  if(e.key==='ArrowDown'||e.key==='s')  BSTATE.menuSel=(BSTATE.menuSel+1)%3;
+  if(e.key==='ArrowLeft'||e.key==='a')  BSTATE.menuSel=(BSTATE.menuSel+2)%3;
+  if(e.key==='ArrowRight'||e.key==='d') BSTATE.menuSel=(BSTATE.menuSel+1)%3;
+  if(e.key==='z'||e.key==='Enter'||e.key===' ') doAction();
+  if(e.key==='r') location.reload();
+});
+canvas.addEventListener('click',e=>{
+  const rc=canvas.getBoundingClientRect();
+  const cx2=(e.clientX-rc.left)*(W/rc.width), cy2=(e.clientY-rc.top)*(H/rc.height);
+  if(BSTATE.phase==='msg'&&BSTATE.msgDone){ nextMsg(); return; }
+  if(BSTATE.phase!=='menu') return;
+  if(BSTATE.phase==='satchel'){
+    const iy0 = PY+4+30;
+    for(let i=0;i<BITEMS.length;i++){
+      if(cx2>=4&&cx2<=W-4&&cy2>=iy0+i*18-10&&cy2<=iy0+i*18+8){ BSTATE.satchelSel=i; useSatchelItem(); return; }
+    }
+    BSTATE.phase='menu'; return;
+  }
+  const ph2=H-PY, rh2=ph2-8;
+  const rx2=W/2+22, ry2=PY+4, rw2=W/2-26;
+  const startY2=ry2+16, gap2=16;
+  for(let i=0;i<3;i++){
+    if(cx2>=rx2&&cx2<=rx2+rw2&&cy2>=startY2+i*gap2-10&&cy2<=startY2+i*gap2+6){ BSTATE.menuSel=i; doAction(); return; }
+  }
+});
+
+// ---- LOOP ----
+function battleLoop(){
+  bt++;
+  ctx.clearRect(0, 0, W, H);
+  // shake offsets
+  // Enemy shake: X + Y jitter, decaying
+  const seProgress = BSTATE.shakeE / 12;
+  const seX = BSTATE.shakeE>0 ? Math.sin(BSTATE.shakeE * 2.1) * 6 * seProgress : 0;
+  const seY = BSTATE.shakeE>0 ? Math.cos(BSTATE.shakeE * 3.3) * 3 * seProgress : 0;
+  if(BSTATE.shakeE>0) BSTATE.shakeE--;
+
+  // Player shake: opposite direction (recoil feel)
+  const spProgress = BSTATE.shakeP / 12;
+  const spX = BSTATE.shakeP>0 ? Math.sin(BSTATE.shakeP * 2.1 + 1.5) * 5 * spProgress : 0;
+  const spY = BSTATE.shakeP>0 ? Math.cos(BSTATE.shakeP * 3.3 + 1.5) * 2 * spProgress : 0;
+  if(BSTATE.shakeP>0) BSTATE.shakeP--;
+
+  drawBG();
+
+  // enemy sprite
+  beX=195+seX; beY=72+seY;
+  ctx.fillStyle='rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(beX+24,beY+62,20,5,0,0,Math.PI*2); ctx.fill();
+  drawOrc(beX,beY);
+
+  // player sprite
+  bpX=14+spX; bpY=90+spY;
+  ctx.fillStyle='rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(bpX+22,bpY+70,18,4,0,0,Math.PI*2); ctx.fill();
+  drawPlayerBattleSprite(bpX, bpY);
+
+  drawSlash();
+  drawEnemyCard();
+  drawPlayerCard();
+  drawPanel();
+
+  // win/lose overlay
+  const won=BENEMY.hp<=0, lost=BPLAYER.hp<=0;
+  if(won||lost){
+    if(!BSTATE._endCalled){
+      BSTATE._endCalled = true;
+      setTimeout(()=>{ onBattleEnd(won); }, 1800);
+    }
+    r(0,0,W,H,won?'rgba(0,0,0,0.38)':'rgba(0,0,0,0.62)');
+    ctx.shadowColor=won?'#ffcc00':'#cc2200'; ctx.shadowBlur=14;
+    txtC(won?'VICTORY!':'DEFEATED...',W/2,H/2-8,won?'#ffcc00':'#cc2200',won?12:10);
+    ctx.shadowBlur=0;
+    txtC('Returning to Mordor...',W/2,H/2+14,'#cc8800',6);
+  }
+
+  // rAF handled by main loop
+}
+
+// battle init called when scene switches
+
+function onBattleEnd(won) {
+  if (won) {
+    ow_INV.enemiesDefeated++;
+    scene = 'overworld';
+    if (!ow_INV.eyeKey && Math.random() < 0.4) {
+      ow_INV.eyeKey = true;
+      ow_keyDropTimer = 120;
+    } else if (!ow_INV.eyeKey) {
+      ow_showMsg('Enemy defeated!\nNo key this time...');
+    } else {
+      ow_showMsg('Enemy defeated!');
+    }
+  } else {
+    // Defeated — restart overworld
+    scene = 'overworld';
+    ow_showMsg('You were defeated...\nTry again.');
+  }
+}
+
+function initBattle() {
+  // Apply selected character stats
+  const charData = [
+    { name:'Aragorn', maxhp:30, maxmp:15, atk:9,  def:3 },
+    { name:'Legolas', maxhp:22, maxmp:20, atk:11, def:2 },
+    { name:'Gimli',   maxhp:35, maxmp:8,  atk:10, def:6 },
+  ];
+  const sel = charData[selectedChar >= 0 ? selectedChar : 0];
+  BPLAYER.name  = sel.name;
+  BPLAYER.maxhp = sel.maxhp; BPLAYER.hp = sel.maxhp;
+  BPLAYER.maxmp = sel.maxmp; BPLAYER.mp = sel.maxmp;
+  BPLAYER.atk   = sel.atk;
+  BPLAYER.def   = sel.def;
+  BENEMY.hp  = BENEMY.maxhp;
+  // Load character-specific items (deep copy)
+  const charIdx = selectedChar >= 0 ? selectedChar : 0;
+  BITEMS = CHAR_ITEMS[charIdx].map(item => ({...item}));
+  bMiruvorActive = false;
+  BSTATE.phase = 'msg';
+  BSTATE.menuSel = 0;
+  BSTATE._endCalled = false;
+  BSTATE.msgQueue = [];
+  BSTATE.msgCurrent = '';
+  BSTATE.msgDone = false;
+  bt = 0;
+  qMsg('A wild Orc Scout appeared!');
+  nextMsg();
+}
+
+// ---- OVERWORLD SCENE ----
+
+
+
+
+
+
+
+
+
+
+
+// ---- TILE DEFINITIONS ----
+// 0 = dark path (walkable, no encounter)
+// 1 = wall/rock (impassable)
+// 2 = ash grass (walkable, encounter zone)
+// 3 = lava crack (impassable)
+// 4 = deep shadow (walkable, no encounter)
+// 5 = exit/door tile
+
+const ow_TW = 16, TH = 16; // tile size in pixels
+const ow_COLS = W / ow_TW;    // 20 tiles wide
+const ow_ROWS = H / TH;    // 18 tiles tall
+
+// Map: 20 cols x 18 rows
+const ow_MAP = [
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+  [1,0,0,0,2,2,2,1,1,6,1,1,0,2,2,1,1,0,0,1],
+  [1,0,1,0,2,2,2,2,0,0,1,0,0,2,2,2,0,0,0,1],
+  [1,0,1,0,0,2,2,2,2,0,1,0,2,2,2,2,0,1,0,1],
+  [1,0,0,0,0,0,2,2,2,0,0,0,2,2,2,0,0,1,0,1],
+  [1,1,0,1,3,0,0,2,2,2,0,0,0,2,0,0,1,1,0,1],
+  [1,0,0,0,3,3,0,0,2,2,2,0,0,0,0,0,0,0,0,1],
+  [1,0,1,0,0,3,3,0,0,2,2,2,0,0,1,0,0,1,0,1],
+  [1,0,1,0,0,0,3,0,0,0,2,2,2,0,1,0,0,1,0,1],
+  [1,0,0,0,0,0,0,0,0,0,0,2,2,2,0,0,0,0,0,1],
+  [1,0,1,1,0,0,1,0,0,0,0,0,2,2,2,0,0,1,0,1],
+  [1,0,0,1,0,0,1,0,2,2,0,0,0,2,2,2,0,0,0,1],
+  [1,2,2,0,0,0,0,0,2,2,2,0,0,0,2,2,0,0,2,1],
+  [1,2,2,2,0,0,0,2,2,2,2,2,0,0,0,2,2,2,2,1],
+  [1,0,2,2,2,0,2,2,2,2,2,2,2,0,0,0,2,2,0,1],
+  [1,0,0,2,2,2,2,2,2,2,2,2,2,2,0,0,0,2,0,1],
+  [1,0,0,0,2,2,2,2,2,2,2,2,2,2,2,0,0,0,0,1],
+  [1,1,1,1,1,1,1,1,1,5,1,1,1,1,1,1,1,1,1,1],
+];
+
+// ---- PLAYER ----
+const ow_player = {
+  tx: 9, ty: 2,     // tile position
+  px: 9*ow_TW, py: 2*TH, // pixel position (smooth)
+  dir: 2,            // 0=up 1=right 2=down 3=left
+  moving: false,
+  moveTimer: 0,
+  moveTarget: {x:0, y:0},
+  stepCount: 0,
+};
+
+// ---- TILE COLORS (Pokemon-style soft palette) ----
+const ow_TILE_COLORS = {
+  base: {
+    0: ['#2a1f14','#241a10','#201610'],  // dark path — warm charcoal
+    1: ['#3d2d1e','#352618','#2d2014'],  // rocks — layered browns
+    2: ['#3a2818','#4a3020','#402818'],  // ash grass — warm dark
+    3: ['#8b2000','#aa2800','#cc3000'],  // lava — glowing
+    4: ['#1a1410','#161210','#120e0c'],  // deep shadow
+    5: ['#5a4030','#7a5840','#6a4c36'],  // exit
+  }
+};
+
+// ---- CAMERA ----
+const ow_cam = { x: 0, y: 0 };
+function ow_updateCam() {
+  ow_cam.x = ow_player.px - W/2 + ow_TW/2;
+  ow_cam.y = ow_player.py - H/2 + TH/2;
+}
+
+// ---- INVENTORY ----
+const ow_INV = { eyeKey: false, enemiesDefeated: 0 };
+
+// ---- BATTLE TRANSITION ----
+let ow_battleFlash = 0;
+let ow_battleLines = 0; // expanding lines effect
+let ow_inTransition = false;
+
+// ---- ENCOUNTER ----
+function ow_checkEncounter() {
+  const tile = ow_MAP[ow_player.ty]?.[ow_player.tx];
+  if (tile === 2) {
+    if (Math.random() < 0.20) {
+      ow_triggerBattle();
+    }
+  }
+}
+
+function ow_triggerBattle() {
+  ow_inTransition = true;
+  ow_battleFlash  = 60;
+}
+
+// ---- MESSAGE POPUP ----
+let ow_popupMsg   = '';
+let ow_popupTimer = 0;
+let ow_keyDropMsg = '';
+let ow_keyDropTimer = 0;
+
+function ow_showMsg(msg) {
+  ow_popupMsg   = msg;
+  ow_popupTimer = 180;
+}
+
+function ow_drawPopup() {
+  if (ow_popupTimer <= 0 && ow_keyDropTimer <= 0) return;
+
+  if (ow_keyDropTimer > 0) {
+    ow_keyDropTimer--;
+    const a = Math.min(1, ow_keyDropTimer / 20);
+    const y = 80 - (1 - ow_keyDropTimer/80) * 20;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(10,5,0,0.92)';
+    ctx.fillRect(W/2-70, y, 140, 32);
+    ctx.fillStyle = '#cc4400';
+    ctx.fillRect(W/2-70, y, 140, 1);
+    ctx.fillRect(W/2-70, y+31, 140, 1);
+    ctx.fillStyle = '#ffcc00';
+    ctx.font = '6px "Press Start 2P"';
+    ctx.textAlign = 'center';
+    ctx.fillText('Got: Eye of Mordor Key!', W/2, y+12);
+    ctx.fillStyle = '#ff8800';
+    ctx.fillText('A key to Barad-dur...', W/2, y+24);
+    ctx.restore();
+    return;
+  }
+
+  if (ow_popupTimer > 0) {
+    ow_popupTimer--;
+    const a = Math.min(1, ow_popupTimer / 20);
+    ctx.save();
+    ctx.globalAlpha = a;
+    const lines = ow_popupMsg.split('\n');
+    const bh = lines.length * 16 + 16;
+    const by = H/2 - bh/2;
+    ctx.fillStyle = 'rgba(10,5,0,0.92)';
+    ctx.fillRect(W/2-90, by, 180, bh);
+    ctx.fillStyle = '#cc4400';
+    ctx.fillRect(W/2-90, by, 180, 1);
+    ctx.fillRect(W/2-90, by+bh, 180, 1);
+    ctx.fillStyle = '#ffaa44';
+    ctx.font = '7px "Press Start 2P"';
+    ctx.textAlign = 'center';
+    lines.forEach((l,i) => ctx.fillText(l, W/2, by+14+i*16));
+    ctx.restore();
+  }
+}
+
+// ---- DRAW TILE ----
+function ow_drawTile(tx, ty, screenX, screenY) {
+  const tile = ow_MAP[ty]?.[tx] ?? 1;
+  const t    = owt * 0.016;
+
+  if (tile === 0 || tile === 4) {
+    // Dark path — subtle texture
+    ctx.fillStyle = '#221810';
+    ctx.fillRect(screenX, screenY, ow_TW, TH);
+    // subtle pixel grain
+    ctx.fillStyle = '#1e1510';
+    ctx.fillRect(screenX+2, screenY+2, 2, 2);
+    ctx.fillRect(screenX+10, screenY+8, 2, 2);
+    ctx.fillRect(screenX+6,  screenY+12,2, 2);
+    // top edge highlight
+    ctx.fillStyle = '#2a1f14';
+    ctx.fillRect(screenX, screenY, ow_TW, 1);
+
+  } else if (tile === 1) {
+    // Rock/wall — rounded chunky pixel style
+    ctx.fillStyle = '#2e2018';
+    ctx.fillRect(screenX, screenY, ow_TW, TH);
+    // main rock body
+    ctx.fillStyle = '#3a2a1a';
+    ctx.fillRect(screenX+1, screenY+1, ow_TW-2, TH-2);
+    // highlight top-left
+    ctx.fillStyle = '#4a3824';
+    ctx.fillRect(screenX+1, screenY+1, ow_TW-3, 3);
+    ctx.fillRect(screenX+1, screenY+1, 3, TH-3);
+    // shadow bottom-right
+    ctx.fillStyle = '#1e1410';
+    ctx.fillRect(screenX+ow_TW-3, screenY+2, 2, TH-3);
+    ctx.fillRect(screenX+2, screenY+TH-3, ow_TW-3, 2);
+    // crack detail
+    ctx.fillStyle = '#241810';
+    ctx.fillRect(screenX+5, screenY+4, 1, 5);
+    ctx.fillRect(screenX+9, screenY+8, 1, 4);
+
+  } else if (tile === 2) {
+    // Ash grass — encounter zone, slightly animated flicker
+    ctx.fillStyle = '#2a1c0e';
+    ctx.fillRect(screenX, screenY, ow_TW, TH);
+    // grass blades pixel style
+    const flicker = Math.sin(owt * 2 + tx * 0.7 + ty * 1.1) > 0.3;
+    const grassCol = flicker ? '#5a3820' : '#4a2e16';
+    ctx.fillStyle = grassCol;
+    // left blade
+    ctx.fillRect(screenX+2,  screenY+8,  2, 6);
+    ctx.fillRect(screenX+2,  screenY+5,  1, 4);
+    // middle blade
+    ctx.fillRect(screenX+6,  screenY+6,  2, 8);
+    ctx.fillRect(screenX+7,  screenY+4,  1, 3);
+    // right blade
+    ctx.fillRect(screenX+11, screenY+7,  2, 7);
+    ctx.fillRect(screenX+12, screenY+5,  1, 3);
+    // far right
+    ctx.fillRect(screenX+14, screenY+9,  1, 5);
+    // base ground
+    ctx.fillStyle = '#221408';
+    ctx.fillRect(screenX, screenY+TH-3, ow_TW, 3);
+    // top highlight
+    ctx.fillStyle = '#382010';
+    ctx.fillRect(screenX, screenY, ow_TW, 1);
+
+  } else if (tile === 3) {
+    // Lava crack
+    ctx.fillStyle = '#1a0800';
+    ctx.fillRect(screenX, screenY, ow_TW, TH);
+    // lava glow base
+    const glow = 0.6 + 0.4 * Math.sin(owt * 3 + tx + ty);
+    const r = Math.floor(140 + glow * 80);
+    const g = Math.floor(glow * 40);
+    ctx.fillStyle = `rgb(${r},${g},0)`;
+    ctx.fillRect(screenX+3, screenY+5, ow_TW-6, TH-8);
+    // bright center
+    ctx.fillStyle = `rgba(255,${Math.floor(glow*120)},0,${glow*0.8})`;
+    ctx.fillRect(screenX+5, screenY+7, ow_TW-10, TH-12);
+    // dark edges
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(screenX, screenY, ow_TW, 2);
+    ctx.fillRect(screenX, screenY+TH-2, ow_TW, 2);
+
+  } else if (tile === 5) {
+    // Exit tile — glowing portal
+    ctx.fillStyle = '#1a1008';
+    ctx.fillRect(screenX, screenY, ow_TW, TH);
+    const pulse = 0.5 + 0.5 * Math.sin(owt * 2);
+    ctx.fillStyle = `rgba(180,120,40,${0.4 + 0.3*pulse})`;
+    ctx.fillRect(screenX+2, screenY+2, ow_TW-4, TH-4);
+    ctx.fillStyle = `rgba(255,200,80,${0.6 + 0.3*pulse})`;
+    ctx.fillRect(screenX+4, screenY+4, ow_TW-8, TH-8);
+    ctx.fillStyle = '#ffee88';
+    ctx.fillRect(screenX+6, screenY+6, ow_TW-12, TH-12);
+
+  } else if (tile === 6) {
+    // Boss gate — Barad-dur door, heybetli
+    const pulse = 0.5 + 0.5 * Math.sin(owt * 0.04);
+    const locked = !ow_INV.eyeKey;
+
+    // gate base — dark iron
+    ctx.fillStyle = '#0d0808';
+    ctx.fillRect(screenX, screenY, ow_TW, TH);
+
+    // gate arch stones
+    ctx.fillStyle = '#2a1a0a';
+    ctx.fillRect(screenX, screenY, ow_TW, TH);
+    ctx.fillStyle = '#3a2010';
+    ctx.fillRect(screenX+1, screenY+1, ow_TW-2, TH-2);
+
+    // gate door panels
+    const doorCol = locked ? '#1a0808' : '#2a1000';
+    ctx.fillStyle = doorCol;
+    ctx.fillRect(screenX+2, screenY+2, 5, TH-4);
+    ctx.fillRect(screenX+9, screenY+2, 5, TH-4);
+
+    // iron studs on door
+    ctx.fillStyle = locked ? '#441010' : '#664422';
+    for(let sy2=0; sy2<3; sy2++){
+      ctx.fillRect(screenX+3,  screenY+4+sy2*4, 2, 2);
+      ctx.fillRect(screenX+10, screenY+4+sy2*4, 2, 2);
+    }
+
+    // EYE OF SAURON above gate (glowing)
+    const eyeAlpha = 0.5 + 0.5 * pulse;
+    const eyeR = Math.floor(180 + pulse*60);
+    const eyeG = Math.floor(pulse*30);
+    ctx.fillStyle = `rgba(${eyeR},${eyeG},0,${eyeAlpha})`;
+    ctx.beginPath(); ctx.ellipse(screenX+8, screenY+4, 4, 3, 0, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = `rgba(255,${Math.floor(pulse*80)},0,${eyeAlpha*0.9})`;
+    ctx.beginPath(); ctx.ellipse(screenX+8, screenY+4, 2, 2, 0, 0, Math.PI*2); ctx.fill();
+    // pupil slit
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(screenX+7, screenY+2, 2, 4);
+
+    // lock symbol if locked
+    if(locked){
+      ctx.fillStyle = `rgba(200,80,0,${0.6+0.3*pulse})`;
+      ctx.fillRect(screenX+6, screenY+8, 4, 3);
+      ctx.fillStyle = 'rgba(0,0,0,0.8)';
+      ctx.fillRect(screenX+7, screenY+9, 2, 2);
+    } else {
+      // open glow
+      ctx.fillStyle = `rgba(255,140,0,${0.3*pulse})`;
+      ctx.fillRect(screenX+2, screenY+2, ow_TW-4, TH-4);
+    }
+  }
+}
+
+// ---- DRAW PLAYER ----
+function ow_drawPlayer(sx, sy) {
+  const dir = ow_player.dir;
+  const step = Math.floor(Date.now() / 200) % 2; // walk frame
+
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(sx+8, sy+15, 5, 2, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  // Cloak body (color based on selected char)
+  const cloakCols = [
+    ['#3a2010','#4a2e18','#2a1808'], // Aragorn brown
+    ['#1a2a58','#243468','#101e3a'], // Legolas blue
+    ['#3a2810','#4a3418','#2a1e0a'], // Gimli earth
+  ];
+  const selChar = typeof selectedChar !== 'undefined' ? selectedChar : 0;
+  const cc = cloakCols[Math.max(0, selChar)] || cloakCols[0];
+
+  if (dir === 2) { // facing down
+    ctx.fillStyle = cc[1];
+    ctx.fillRect(sx+4, sy+5, 8, 9);
+    ctx.fillStyle = cc[0];
+    ctx.fillRect(sx+3, sy+6, 10, 7);
+    // legs
+    ctx.fillStyle = cc[2];
+    if(step===0){
+      ctx.fillRect(sx+4, sy+12, 3, 4);
+      ctx.fillRect(sx+8, sy+13, 3, 3);
+    } else {
+      ctx.fillRect(sx+4, sy+13, 3, 3);
+      ctx.fillRect(sx+8, sy+12, 3, 4);
+    }
+    // head
+    ctx.fillStyle = '#e8c090';
+    ctx.fillRect(sx+5, sy+1, 6, 5);
+    // eyes
+    ctx.fillStyle = '#1a0808';
+    ctx.fillRect(sx+6, sy+3, 1, 1);
+    ctx.fillRect(sx+9, sy+3, 1, 1);
+    // hair/hood
+    ctx.fillStyle = cc[0];
+    ctx.fillRect(sx+4, sy+0, 8, 3);
+    ctx.fillRect(sx+4, sy+1, 2, 4);
+    ctx.fillRect(sx+10,sy+1, 2, 4);
+
+  } else if (dir === 0) { // facing up
+    ctx.fillStyle = cc[1];
+    ctx.fillRect(sx+4, sy+5, 8, 9);
+    ctx.fillStyle = cc[0];
+    ctx.fillRect(sx+3, sy+6, 10, 7);
+    ctx.fillStyle = cc[2];
+    if(step===0){
+      ctx.fillRect(sx+4, sy+12, 3, 4);
+      ctx.fillRect(sx+8, sy+13, 3, 3);
+    } else {
+      ctx.fillRect(sx+4, sy+13, 3, 3);
+      ctx.fillRect(sx+8, sy+12, 3, 4);
+    }
+    // head (back of head)
+    ctx.fillStyle = cc[0];
+    ctx.fillRect(sx+4, sy+0, 8, 6);
+    ctx.fillStyle = '#c87820';
+    ctx.fillRect(sx+5, sy+2, 6, 3);
+
+  } else if (dir === 1) { // facing right
+    ctx.fillStyle = cc[1];
+    ctx.fillRect(sx+4, sy+5, 9, 9);
+    ctx.fillStyle = cc[0];
+    ctx.fillRect(sx+3, sy+6, 9, 7);
+    ctx.fillStyle = cc[2];
+    if(step===0){
+      ctx.fillRect(sx+5, sy+12, 4, 4);
+      ctx.fillRect(sx+9, sy+13, 3, 3);
+    } else {
+      ctx.fillRect(sx+5, sy+13, 3, 3);
+      ctx.fillRect(sx+8, sy+12, 4, 4);
+    }
+    ctx.fillStyle = '#e8c090';
+    ctx.fillRect(sx+6, sy+1, 5, 5);
+    ctx.fillStyle = '#1a0808';
+    ctx.fillRect(sx+10, sy+3, 1, 1);
+    ctx.fillStyle = cc[0];
+    ctx.fillRect(sx+5, sy+0, 7, 3);
+    ctx.fillRect(sx+5, sy+1, 2, 4);
+
+  } else { // facing left
+    ctx.fillStyle = cc[1];
+    ctx.fillRect(sx+3, sy+5, 9, 9);
+    ctx.fillStyle = cc[0];
+    ctx.fillRect(sx+4, sy+6, 9, 7);
+    ctx.fillStyle = cc[2];
+    if(step===0){
+      ctx.fillRect(sx+7, sy+12, 4, 4);
+      ctx.fillRect(sx+4, sy+13, 3, 3);
+    } else {
+      ctx.fillRect(sx+8, sy+13, 3, 3);
+      ctx.fillRect(sx+4, sy+12, 4, 4);
+    }
+    ctx.fillStyle = '#e8c090';
+    ctx.fillRect(sx+5, sy+1, 5, 5);
+    ctx.fillStyle = '#1a0808';
+    ctx.fillRect(sx+5, sy+3, 1, 1);
+    ctx.fillStyle = cc[0];
+    ctx.fillRect(sx+4, sy+0, 7, 3);
+    ctx.fillRect(sx+9, sy+1, 2, 4);
+  }
+}
+
+// ---- DRAW HUD ----
+function ow_drawHUD() {
+  // top bar
+  ctx.fillStyle = 'rgba(10,5,0,0.75)';
+  ctx.fillRect(0, 0, W, 18);
+  ctx.fillStyle = '#cc4400';
+  ctx.fillRect(0, 17, W, 1);
+
+  ctx.fillStyle = '#ffcc88';
+  ctx.font = '7px "Press Start 2P"';
+  ctx.textAlign = 'left';
+  ctx.fillText('MORDOR', 6, 12);
+
+  // Key indicator
+  ctx.font = '6px "Press Start 2P"';
+  ctx.textAlign = 'center';
+  if (ow_INV.eyeKey) {
+    ctx.fillStyle = '#ffcc00';
+    ctx.fillText('KEY', W/2, 12);
+    ctx.fillStyle = '#ff8800';
+    ctx.fillText('*', W/2-14, 12);
+    ctx.fillText('*', W/2+14, 12);
+  } else {
+    ctx.fillStyle = '#553322';
+    ctx.fillText('KEY: ?', W/2, 12);
+  }
+
+  // enemies defeated
+  ctx.fillStyle = '#664433';
+  ctx.font = '5px "Press Start 2P"';
+  ctx.textAlign = 'right';
+  ctx.fillText('KO:'+ow_INV.enemiesDefeated, W-4, 12);
+
+  // step indicator (encounter hint)
+  const tile = ow_MAP[ow_player.ty]?.[ow_player.tx];
+  if (tile === 2) {
+    ctx.fillStyle = 'rgba(180,60,0,0.85)';
+    ctx.fillRect(4, 2, 56, 13);
+    ctx.fillStyle = '#ffaa44';
+    ctx.font = '6px "Press Start 2P"';
+    ctx.textAlign = 'left';
+    ctx.fillText('! DANGER', 8, 12);
+  }
+}
+
+// ---- BATTLE TRANSITION EFFECT ----
+function ow_drawTransition() {
+  if (!ow_inTransition) return;
+
+  ow_battleFlash--;
+  const prog = 1 - ow_battleFlash / 60;
+
+  // Phase 1: screen flashes white
+  if (ow_battleFlash > 44) {
+    const a = (60 - ow_battleFlash) / 16;
+    ctx.fillStyle = `rgba(255,255,255,${a})`;
+    ctx.fillRect(0, 0, W, H);
+
+  // Phase 2: expanding black lines (classic Pokemon encounter)
+  } else if (ow_battleFlash > 0) {
+    const lineCount = 8;
+    const maxR = Math.sqrt(W*W + H*H);
+    const r = prog * maxR * 1.4;
+
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < lineCount; i++) {
+      const angle = (i / lineCount) * Math.PI * 2;
+      const innerR = Math.max(0, r - 40);
+      ctx.fillStyle = i % 2 === 0 ? '#0a0000' : '#000000';
+      ctx.beginPath();
+      ctx.moveTo(W/2, H/2);
+      const a1 = angle - Math.PI/lineCount;
+      const a2 = angle + Math.PI/lineCount;
+      ctx.arc(W/2, H/2, r, a1, a2);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // white center shrinking
+    const centerR = Math.max(0, 30 - prog * 60);
+    if (centerR > 0) {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(W/2, H/2, centerR, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+  } else {
+    // Transition done — go to battle
+    ow_inTransition = false;
+    ow_battleFlash  = 0;
+    scene = 'battle';
+    initBattle();
+    // After battle, return to overworld and check key drop
+    // (handled in battle victory via onBattleEnd callback)
+  }
+}
+
+// ---- INPUT ----
+const ow_keys = {};
+document.addEventListener('keydown', e => { ow_keys[e.key] = true; });
+document.addEventListener('keyup',   e => { ow_keys[e.key] = false; });
+
+let ow_moveDelay = 0;
+
+function ow_handleInput() {
+  if (ow_player.moving || ow_inTransition) return;
+  if (ow_moveDelay > 0) { ow_moveDelay--; return; }
+
+  let dx = 0, dy = 0;
+  if (ow_keys['ArrowUp']    || ow_keys['w']) { dy = -1; ow_player.dir = 0; }
+  else if (ow_keys['ArrowDown']  || ow_keys['s']) { dy =  1; ow_player.dir = 2; }
+  else if (ow_keys['ArrowLeft']  || ow_keys['a']) { dx = -1; ow_player.dir = 3; }
+  else if (ow_keys['ArrowRight'] || ow_keys['d']) { dx =  1; ow_player.dir = 1; }
+  else return;
+
+  const nx = ow_player.tx + dx;
+  const ny = ow_player.ty + dy;
+  const tile = ow_MAP[ny]?.[nx];
+
+  if (tile === undefined || tile === 1 || tile === 3) return; // blocked
+
+  // Move
+  ow_player.tx = nx;
+  ow_player.ty = ny;
+  ow_player.moving = true;
+  ow_player.moveTimer = 0;
+  ow_player.moveTarget = { x: nx * ow_TW, y: ny * TH };
+  ow_player.stepCount++;
+
+  // Check exit
+  if (tile === 5) {
+    setTimeout(() => alert('Exit to next area! (Coming soon)'), 100);
+    return;
+  }
+
+  // Check boss gate
+  if (tile === 6) {
+    ow_player.tx = ow_player.tx - dx;
+    ow_player.ty = ow_player.ty - dy;
+    ow_player.px = ow_player.tx * ow_TW;
+    ow_player.py = ow_player.ty * TH;
+    ow_player.moving = false;
+    if (!ow_INV.eyeKey) {
+      ow_showMsg("The Dark Gate is sealed.\nBring the Eye of Mordor Key.");
+    } else {
+      scene = 'boss';
+      initBoss();
+    }
+    return;
+  }
+
+  // Check encounter
+  ow_checkEncounter();
+  ow_moveDelay = 4;
+}
+
+// ---- SMOOTH MOVEMENT ----
+function ow_updateMovement() {
+  if (!ow_player.moving) return;
+  const speed = 3;
+  const tx = ow_player.moveTarget.x, ty = ow_player.moveTarget.y;
+  const dx = tx - ow_player.px, dy2 = ty - ow_player.py;
+
+  if (Math.abs(dx) <= speed && Math.abs(dy2) <= speed) {
+    ow_player.px = tx;
+    ow_player.py = ty;
+    ow_player.moving = false;
+  } else {
+    ow_player.px += Math.sign(dx) * speed;
+    ow_player.py += Math.sign(dy2) * speed;
+  }
+}
+
+// ---- MAIN LOOP ----
+let owt = 0;
+function overworldLoop() {
+  owt++;
+  ow_handleInput();
+  ow_updateMovement();
+  ow_updateCam();
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Draw tiles
+  for (let ty = 0; ty < ow_ROWS; ty++) {
+    for (let tx = 0; tx < ow_COLS; tx++) {
+      const sx = tx * ow_TW - ow_cam.x;
+      const sy = ty * TH - ow_cam.y;
+      if (sx > -ow_TW && sx < W+ow_TW && sy > -TH && sy < H+TH) {
+        ow_drawTile(tx, ty, Math.round(sx), Math.round(sy));
+      }
+    }
+  }
+
+  // Draw ow_player (always centered)
+  const psx = Math.round(ow_player.px - ow_cam.x);
+  const psy = Math.round(ow_player.py - ow_cam.y);
+  ow_drawPlayer(psx, psy);
+
+  // HUD
+  ow_drawHUD();
+
+  // Popups
+  ow_drawPopup();
+
+  // Battle transition
+  if (ow_inTransition) ow_drawTransition();
+
+  // rAF handled by main loop;
+}
+
+function initOverworld() {
+  ow_player.tx = 9; ow_player.ty = 2;
+  ow_player.px = 9*ow_TW; ow_player.py = 2*ow_TW;
+  ow_player.dir = 2; ow_player.moving = false;
+  ow_inTransition = false; ow_battleFlash = 0;
+  ow_INV.eyeKey = false; ow_INV.enemiesDefeated = 0;
+  ow_popupTimer = 0; ow_keyDropTimer = 0;
+  owt = 0;
+}
+
+// ---- BOSS SCENE ----
+
+
+
+
+
+
+
+
+function r(x,y,w,h,col){ ctx.fillStyle=col; ctx.fillRect(x,y,w,h); }
+function txt(s,x,y,col,sz){ ctx.fillStyle=col; ctx.font=sz+'px "Press Start 2P"'; ctx.textAlign='left'; ctx.fillText(s,x,y); }
+function txtC(s,x,y,col,sz){ ctx.fillStyle=col; ctx.font=sz+'px "Press Start 2P"'; ctx.textAlign='center'; ctx.fillText(s,x,y); }
+
+// ---- BOSS PHASES ----
+// Phase 1 (HP 100-60%): normal attacks
+// Phase 2 (HP 60-30%): rage — extra move, visual change
+// Phase 3 (HP 30-0%):  desperation — screen shake, powerful attacks
+
+const boss_SAURON = {
+  name: 'SAURON',
+  hp: 80, maxhp: 80,
+  atk: 10, def: 3,
+  phase: 1,
+  moves: [
+    { name:'Dark Strike',    dmg:9, mpCost:0,  msg:'Dark Strike', type:'physical' },
+    { name:'Eye of Flame',   dmg:12, mpCost:0,  msg:'Eye of Flame', type:'magic'   },
+    { name:'Black Breath',   dmg:8, mpCost:0,  msg:'Black Breath', type:'poison'  },
+    { name:'One Ring Pulse', dmg:14, mpCost:0,  msg:'One Ring Pulse!', type:'ultimate' },
+  ],
+  currentMove: 0,
+  enrageTimer: 0,
+};
+
+const boss_PLAYER = { name:'Aragorn', hp:45, maxhp:45, mp:20, maxmp:20, atk:10, def:4 };
+
+// ---- PARTICLES ----
+const boss_particles = [];
+function boss_spawnParticles(x, y, count, cols, speed=2) {
+  for(let i=0;i<count;i++){
+    const angle = Math.random() * Math.PI * 2;
+    const spd   = speed * (0.5 + Math.random());
+    boss_particles.push({
+      x, y,
+      vx: Math.cos(angle)*spd,
+      vy: Math.sin(angle)*spd,
+      life: 1, decay: 0.04+Math.random()*0.04,
+      size: 2+Math.floor(Math.random()*3),
+      col: cols[Math.floor(Math.random()*cols.length)],
+    });
+  }
+}
+function boss_updateParticles(){
+  for(let i=boss_particles.length-1;i>=0;i--){
+    const p = boss_particles[i];
+    p.x += p.vx; p.y += p.vy;
+    p.vy += 0.08; // gravity
+    p.life -= p.decay;
+    if(p.life <= 0) boss_particles.splice(i,1);
+  }
+}
+function boss_drawParticles(){
+  for(const p of boss_particles){
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.col;
+    ctx.fillRect(p.x, p.y, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---- FIRE PARTICLES ----
+const boss_bfires = [];
+for(let i=0;i<50;i++) boss_bfires.push({
+  x:Math.random()*W, y:100+Math.random()*50,
+  spd:0.5+Math.random()*0.8, life:Math.random(),
+  sz:1+Math.floor(Math.random()*3), sw:(Math.random()-0.5)*0.4,
+});
+function boss_tickFires(){
+  for(const f of boss_bfires){
+    f.y-=f.spd; f.x+=f.sw; f.life-=0.005;
+    if(f.life<=0||f.y<20){ f.x=Math.random()*W; f.y=148+Math.random()*20; f.life=0.7+Math.random()*0.3; f.spd=0.5+Math.random()*0.8; }
+  }
+}
+function boss_drawFires(){
+  for(const f of boss_bfires){
+    const c=f.life>0.6?'#ffcc00':f.life>0.35?'#ff6600':f.life>0.15?'#cc2200':'#440000';
+    ctx.fillStyle=c; ctx.fillRect(f.x,f.y,f.sz,f.sz);
+  }
+}
+
+// ---- BACKGROUND ----
+let boss_screenShake = 0;
+function boss_drawBossBackground(){
+  const st = boss_t * 0.015;
+
+  // Deep crimson sky
+  const sky = ctx.createLinearGradient(0,0,0,155);
+  sky.addColorStop(0,'#000000');
+  sky.addColorStop(0.3,'#0d0000');
+  sky.addColorStop(0.7,'#1a0000');
+  sky.addColorStop(1,'#2a0500');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,W,155);
+
+  // Distant Barad-dur tower silhouette
+  ctx.fillStyle='#0a0000';
+  // main tower
+  r(W/2-8, 20, 16, 120, '#060000');
+  r(W/2-6, 15, 12, 125, '#080000');
+  r(W/2-4, 10, 8,  130, '#0a0000');
+  r(W/2-3, 5,  6,  135, '#0c0000');
+  r(W/2-2, 0,  4,  140, '#0e0000');
+  // battlements
+  for(let i=-3;i<=3;i+=2) r(W/2+i*3-2,18,3,5,'#060000');
+  // eye glow from tower top
+  const eyeGlow = ctx.createRadialGradient(W/2,8,2,W/2,8,40);
+  eyeGlow.addColorStop(0,`rgba(255,80,0,${0.5+0.3*Math.sin(st*2)})`);
+  eyeGlow.addColorStop(0.5,`rgba(180,20,0,0.2)`);
+  eyeGlow.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=eyeGlow; ctx.fillRect(W/2-40,0,80,60);
+
+  // Lava ground
+  const lav=ctx.createLinearGradient(0,130,0,155);
+  lav.addColorStop(0,'#1a0000'); lav.addColorStop(0.5,'#3a0800'); lav.addColorStop(1,'#0a0000');
+  ctx.fillStyle=lav; ctx.fillRect(0,130,W,25);
+  // lava cracks animated
+  for(let i=0;i<12;i++){
+    const lx=(i*28+Math.sin(st+i)*8)%W;
+    const bright=0.4+0.6*Math.sin(st*2+i*1.3);
+    ctx.fillStyle=`rgb(${Math.floor(140+bright*100)},${Math.floor(bright*50)},0)`;
+    ctx.fillRect(lx,138+Math.sin(st+i)*4,2+i%3,2);
+  }
+  // ground divider
+  r(0,153,W,2,'#1a0500'); r(0,153,W,1,'#330a00');
+
+  boss_tickFires(); boss_drawFires();
+
+  // Phase indicator aura (changes color with phase)
+  if(boss_SAURON.phase>=2){
+    const aCol = boss_SAURON.phase===3 ? `rgba(255,0,0,${0.08+0.06*Math.sin(st*4)})` : `rgba(255,60,0,${0.05+0.04*Math.sin(st*3)})`;
+    ctx.fillStyle=aCol; ctx.fillRect(0,0,W,155);
+  }
+}
+
+// ---- boss_SAURON SPRITE ----
+function boss_drawSauron(ox, oy){
+  const S=1;
+  const ph = boss_SAURON.phase;
+  const pulse = Math.sin(boss_t *0.06)*2;
+
+  // Body aura (grows with phase)
+  if(ph>=2){
+    const aura = ctx.createRadialGradient(ox+36,oy+30,5,ox+36,oy+30,30+ph*8);
+    aura.addColorStop(0,`rgba(255,60,0,${0.15+ph*0.06})`);
+    aura.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=aura; ctx.fillRect(ox,oy-10,80,80);
+  }
+
+  // === LEGS ===
+  r(ox+24,oy+68,10,18,'#1a0808'); // left leg
+  r(ox+24,oy+68, 9,17,'#221010');
+  r(ox+38,oy+68,10,18,'#1a0808'); // right leg
+  r(ox+38,oy+68, 9,17,'#221010');
+  // greaves
+  r(ox+23,oy+68,12,5,'#3a2810'); r(ox+23,oy+68,12,1,'#5a4020');
+  r(ox+37,oy+68,12,5,'#3a2810'); r(ox+37,oy+68,12,1,'#5a4020');
+  // boots
+  r(ox+22,oy+82,13,6,'#0e0808'); r(ox+22,oy+86,14,2,'#080404');
+  r(ox+36,oy+82,13,6,'#0e0808'); r(ox+36,oy+86,14,2,'#080404');
+
+  // === ROBE / BODY ===
+  r(ox+18,oy+28,36,44,'#0e0808'); // dark shadow layer
+  r(ox+17,oy+26,38,44,'#1a0808'); // robe base
+  r(ox+16,oy+24,40,46,'#221010'); // robe main
+  // robe folds
+  r(ox+20,oy+26, 2,40,'#180808');
+  r(ox+28,oy+26, 2,40,'#2a1010');
+  r(ox+36,oy+26, 2,40,'#2a1010');
+  r(ox+44,oy+26, 2,40,'#180808');
+  // armour chest plate
+  r(ox+22,oy+26,28,14,'#3a2010'); // chest base
+  r(ox+22,oy+26,28, 2,'#6a4020'); // chest top shine
+  r(ox+22,oy+26, 2,14,'#5a3010'); // left edge
+  r(ox+22,oy+38,28, 2,'#281408'); // chest bottom shadow
+  // chest emblem — Eye
+  r(ox+30,oy+30,12, 6,'#8a2000');
+  r(ox+31,oy+31,10, 4,'#cc3000');
+  r(ox+34,oy+32, 4, 2,'#ff6600');
+  r(ox+35,oy+31, 2, 4,'#000000'); // pupil
+  // belt
+  r(ox+17,oy+62,38, 4,'#2a1808'); r(ox+17,oy+62,38,1,'#4a2810');
+  r(ox+32,oy+62, 8, 4,'#cc8820'); // buckle gold
+  r(ox+34,oy+63, 4, 2,'#ffcc00');
+
+  // === PAULDRONS (shoulder armour) ===
+  r(ox+8, oy+22,14,12,'#2a1808'); r(ox+8, oy+22,14, 2,'#5a3010');
+  r(ox+50,oy+22,14,12,'#2a1808'); r(ox+50,oy+22,14, 2,'#5a3010');
+  // shoulder spikes
+  r(ox+10,oy+16, 4, 8,'#3a2010'); r(ox+11,oy+14, 2, 4,'#5a3010');
+  r(ox+17,oy+14, 4, 8,'#3a2010'); r(ox+18,oy+12, 2, 4,'#5a3010');
+  r(ox+51,oy+16, 4, 8,'#3a2010'); r(ox+52,oy+14, 2, 4,'#5a3010');
+  r(ox+57,oy+14, 4, 8,'#3a2010'); r(ox+58,oy+12, 2, 4,'#5a3010');
+
+  // === LEFT ARM (mace arm) ===
+  r(ox+4, oy+26,10,22,'#1a0808');
+  r(ox+4, oy+26, 9,20,'#221010');
+  r(ox+3, oy+42, 8, 8,'#3a2010'); // gauntlet
+  r(ox+3, oy+42, 8, 1,'#5a3010');
+  // MACE
+  r(ox+0, oy+18, 6,28,'#3a3020'); // handle
+  r(ox+1, oy+18, 4,26,'#4a4030'); // handle highlight
+  r(ox-4, oy+10,14,12,'#5a4828'); // mace head
+  r(ox-4, oy+10,14, 2,'#8a7040'); // head shine
+  // mace spikes
+  r(ox-6,oy+12, 3, 4,'#4a3820'); r(ox-7,oy+13,2,2,'#6a5030');
+  r(ox+8,oy+12, 3, 4,'#4a3820'); r(ox+9,oy+13,2,2,'#6a5030');
+  r(ox-2,oy+8,  4, 3,'#4a3820'); r(ox-1,oy+7, 2,2,'#6a5030');
+  r(ox+2,oy+8,  4, 3,'#4a3820');
+  r(ox-2,oy+20, 4, 3,'#4a3820');
+
+  // === RIGHT ARM (One Ring hand) ===
+  r(ox+58,oy+26,10,22,'#1a0808');
+  r(ox+59,oy+26, 9,20,'#221010');
+  r(ox+61,oy+42, 8, 8,'#3a2010');
+  r(ox+61,oy+42, 8, 1,'#5a3010');
+  // hand with One Ring glow
+  r(ox+62,oy+48, 8,10,'#2a1808');
+  const ringGlow = ctx.createRadialGradient(ox+66,oy+53,1,ox+66,oy+53,10);
+  ringGlow.addColorStop(0,`rgba(255,200,0,${0.7+0.3*Math.sin(boss_t *0.1)})`);
+  ringGlow.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=ringGlow; ctx.fillRect(ox+56,oy+43,20,20);
+  // ring
+  r(ox+63,oy+52, 6, 2,'#ffcc00');
+  r(ox+64,oy+51, 4, 4,'#ffaa00');
+  r(ox+65,oy+52, 2, 2,'#fff0aa');
+
+  // === NECK ===
+  r(ox+28,oy+14,16,14,'#1a0808');
+  r(ox+29,oy+13,14,13,'#221010');
+
+  // === HELMET ===
+  r(ox+20,oy-4, 32,20,'#1a0808'); // helm base
+  r(ox+18,oy-2, 36,20,'#221010'); // helm main
+  r(ox+18,oy-2, 36, 2,'#3a2010'); // helm top rim
+  r(ox+18,oy-2, 2,20,'#2a1808'); // left edge
+  r(ox+52,oy-2, 2,20,'#180808'); // right shadow
+  // helm ridges
+  r(ox+22,oy+0, 2,16,'#2a1808');
+  r(ox+28,oy+0, 2,18,'#2a1808');
+  r(ox+34,oy-2, 2,20,'#2e1c0c');
+  r(ox+40,oy+0, 2,18,'#2a1808');
+  r(ox+46,oy+0, 2,16,'#2a1808');
+  // helm top crest
+  r(ox+30,oy-8, 12, 8,'#2a1808');
+  r(ox+31,oy-10,10, 4,'#3a2010');
+  r(ox+33,oy-12, 6, 4,'#4a2810');
+  r(ox+35,oy-14, 2, 4,'#cc4400');  // crest flame
+  r(ox+35,oy-16, 2, 3,'#ff6600');
+  r(ox+35,oy-18, 2, 2,'#ffaa00');
+  // helm visor slit
+  r(ox+20,oy+6, 32, 4,'#000000');
+  r(ox+20,oy+6, 32, 2,'#080000');
+
+  // === EYES (through visor) ===
+  const eyeIntensity = ph === 3 ? 1 : ph === 2 ? 0.8 : 0.6;
+  const eyeR = Math.floor(180+eyeIntensity*60+Math.sin(boss_t *0.08)*20);
+  ctx.fillStyle=`rgb(${eyeR},${Math.floor(eyeIntensity*30)},0)`;
+  ctx.fillRect(ox+22,oy+7,10,2); ctx.fillRect(ox+40,oy+7,10,2);
+  ctx.fillStyle=`rgba(255,${Math.floor(eyeIntensity*80)},0,0.9)`;
+  ctx.fillRect(ox+24,oy+7, 8,2); ctx.fillRect(ox+42,oy+7, 8,2);
+  ctx.fillStyle='#ffcc00';
+  ctx.fillRect(ox+28,oy+7, 2,2); ctx.fillRect(ox+46,oy+7, 2,2);
+
+  // Phase 3: cracks of light on armour
+  if(ph===3){
+    const crackAlpha = 0.4+0.4*Math.sin(boss_t *0.15);
+    ctx.fillStyle=`rgba(255,100,0,${crackAlpha})`;
+    r(ox+22,oy+28, 1,12,'#ff4400');
+    r(ox+26,oy+32, 1, 8,'#ff6600');
+    r(ox+44,oy+30, 1,10,'#ff4400');
+    r(ox+48,oy+26, 1, 8,'#ff6600');
+  }
+}
+
+// ---- ARAGORN BACK (same as battle) ----
+function boss_drawHeroBack(ox,oy){
+  const S=2;
+  function p(x,y,w,h,c){ r(ox+x*S,oy+y*S,w*S,h*S,c); }
+  p(3,9,18,50,'#1a2a50'); p(4,8,16,50,'#243468');
+  p(6,6,12,4,'#2e3e78'); p(12,10,2,44,'#2a3e70');
+  p(4,12,2,40,'#141e3a'); p(18,12,2,40,'#141e3a');
+  p(7,0,10,2,'#1a2a50'); p(5,1,14,3,'#243468');
+  p(4,3,16,4,'#2e3e78'); p(5,3,14,1,'#3a4e8a');
+  p(4,1,2,5,'#101828'); p(18,1,2,5,'#101828');
+  p(4,7,16,3,'#2e3e78'); p(5,6,14,2,'#3a4e8a');
+  p(2,10,4,18,'#243468'); p(2,24,3,5,'#c8b090');
+  p(-1,10,2,22,'#6a4820'); p(-2,10,1,4,'#8a6030');
+  p(-2,28,1,4,'#8a6030'); p(-3,9,2,3,'#5a3810'); p(-3,29,2,3,'#5a3810');
+  p(-1,12,1,18,'#d8c8a0'); p(-1,18,16,1,'#8a6030');
+  p(14,17,2,3,'#cc4422'); p(14,16,2,1,'#ff6644'); p(-2,18,2,2,'#c8c8c8');
+  p(20,10,4,18,'#243468'); p(21,22,3,5,'#c8b090');
+  p(7,55,5,10,'#1e2e58'); p(8,55,2,9,'#304080');
+  p(14,55,5,10,'#1e2e58'); p(15,55,2,9,'#304080');
+  p(6,63,6,5,'#18200a'); p(5,67,8,1,'#0c1006');
+  p(13,63,6,5,'#18200a'); p(12,67,8,1,'#0c1006');
+}
+
+// ---- STATE ----
+const boss_BS = {
+  phase: 'intro',  // intro | menu | msg | satchel | victory | defeat
+  menuSel: 0,
+  satchelSel: 0,
+  msgQueue: [],
+  msgCurrent: '',
+  msgDone: false,
+  shakeE: 0, shakeP: 0,
+  flashE: 0, flashP: 0,
+  _endCalled: false,
+  turn: 0,
+};
+
+const boss_BITEMS_BOSS = [
+  {name:'Lembas Bread', heal:15, count:3, desc:'Restores 15 HP.'},
+  {name:'Miruvor',      boost:10, count:2, desc:'Next strike +10 dmg.'},
+];
+let boss_bossBoostActive = false;
+
+let boss_bt = 0, boss_beX=180, boss_beY=15, boss_bpX=12, boss_bpY=80;
+let boss_btypeIdx=0, boss_btypeTimer=0;
+const boss_bslash = {on:false, x:0, y:0, f:0, type:'sword'};
+
+// ---- HP BAR ----
+function boss_hpBar(bx,by,bw,hp,maxhp){
+  r(bx,by,bw,6,'#1a0800'); r(bx,by,bw,1,'#330000');
+  const ratio=Math.max(0,hp/maxhp), fw=Math.floor(bw*ratio);
+  const col=ratio>0.5?'#44cc44':ratio>0.25?'#cccc00':'#cc2200';
+  r(bx,by+1,fw,4,col);
+  if(fw>2) r(bx,by+1,fw,1,'rgba(255,255,255,0.25)');
+}
+
+// ---- BOSS CARD ----
+function boss_drawBossCard(){
+  const x=6, y=8, w=150, h=36;
+  r(x+2,y+2,w,h,'rgba(0,0,0,0.7)');
+  r(x,y,w,h,'#110500');
+  r(x,y,w,1,'#cc2200'); r(x,y+h-1,w,1,'#440000');
+  r(x,y,1,h,'#882200'); r(x+w-1,y,1,h,'#440000');
+
+  // Phase gems
+  const phaseCol = boss_SAURON.phase===3?'#ff0000':boss_SAURON.phase===2?'#ff6600':'#cc4400';
+  r(x+4,y+4,6,6,phaseCol);
+  r(x+5,y+5,4,4,'rgba(255,255,255,0.3)');
+
+  txt('SAURON', x+14, y+12, '#ff4400', 8);
+
+  // Phase label
+  const phaseLabels = ['','PHASE I','PHASE II','PHASE III'];
+  txt(phaseLabels[boss_SAURON.phase], x+14, y+22, phaseCol, 6);
+
+  // HP bar
+  txt('HP', x+5, y+32, '#cc4400', 6);
+  boss_hpBar(x+20, y+26, w-26, boss_SAURON.hp, boss_SAURON.maxhp);
+  txt(`${boss_SAURON.hp}/${boss_SAURON.maxhp}`, x+w-36, y+34, '#777', 5);
+
+  if(boss_BS.flashE>0){ r(x,y,w,h,`rgba(255,255,255,${boss_BS.flashE*0.07})`); boss_BS.flashE--; }
+}
+
+// ---- boss_PLAYER CARD ----
+function boss_drawPlayerCard(){
+  const x=W-130, y=100, w=124, h=42;
+  r(x+2,y+2,w,h,'rgba(0,0,0,0.7)');
+  r(x,y,w,h,'#110500');
+  r(x,y,w,1,'#993300'); r(x,y+h-1,w,1,'#330000');
+  r(x,y,1,h,'#662200'); r(x+w-1,y,1,h,'#330000');
+
+  txt(boss_PLAYER.name, x+5, y+12, '#eecc88', 8);
+  txt('HP', x+5, y+22, '#aa5500', 6);
+  boss_hpBar(x+22, y+16, w-28, boss_PLAYER.hp, boss_PLAYER.maxhp);
+  txt(`${boss_PLAYER.hp}/${boss_PLAYER.maxhp}`, x+22+w-28-30, y+26, '#aaa', 5);
+  txt('MP', x+5, y+34, '#336699', 6);
+  r(x+22,y+30,w-28,5,'#0a0818');
+  const mfw=Math.floor((w-28)*(boss_PLAYER.mp/boss_PLAYER.maxmp));
+  r(x+22,y+31,mfw,3,'#4488ff');
+
+  if(boss_BS.flashP>0){ r(x,y,w,h,`rgba(255,80,0,${boss_BS.flashP*0.08})`); boss_BS.flashP--; }
+}
+
+// ---- SLASH EFFECT ----
+function boss_drawBSlash(){
+  if(!boss_bslash.on) return;
+  boss_bslash.f++;
+  const f=boss_bslash.f, cx=boss_bslash.x, cy=boss_bslash.y;
+  ctx.save();
+  if(f<=6){
+    ctx.globalAlpha=(1-(f-1)/6)*0.9;
+    ctx.fillStyle='#ffffff';
+    ctx.beginPath(); ctx.arc(cx+30,cy+30,20,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#ffee88';
+    ctx.beginPath(); ctx.arc(cx+30,cy+30,12,0,Math.PI*2); ctx.fill();
+  }
+  if(f>=4&&f<=20){
+    const a=Math.max(0,1-(f-4)/16);
+    ctx.globalAlpha=a;
+    ctx.strokeStyle='#ffffff'; ctx.lineWidth=4;
+    ctx.beginPath(); ctx.moveTo(cx+4,cy+4); ctx.lineTo(cx+50,cy+52); ctx.stroke();
+    ctx.strokeStyle='#ffcc44'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(cx+14,cy+2); ctx.lineTo(cx+58,cy+44); ctx.stroke();
+  }
+  if(f>=6&&f<=24){
+    const age=f-6;
+    const sparks=[{dx:2,dy:-1.5},{dx:-1.5,dy:-2},{dx:2.5,dy:0.5},{dx:-1,dy:2},{dx:1.5,dy:2.2},{dx:-2,dy:-0.5},{dx:0.5,dy:-2.5},{dx:2.8,dy:1.2}];
+    for(const sp of sparks){
+      ctx.globalAlpha=Math.max(0,1-age/18);
+      ctx.fillStyle=age<6?'#ffffff':age<10?'#ffcc44':'#ff8800';
+      ctx.fillRect(cx+30+sp.dx*age*2.5, cy+30+sp.dy*age*2.5, 3, 3);
+    }
+  }
+  ctx.globalAlpha=1; ctx.restore();
+  if(boss_bslash.f>=24){ boss_bslash.on=false; boss_bslash.f=0; }
+}
+
+// ---- boss_SAURON ATTACK EFFECT ----
+const boss_sauronAtk = {on:false, type:'', f:0};
+function boss_drawSauronAttack(){
+  if(!boss_sauronAtk.on) return;
+  boss_sauronAtk.f++;
+  const f=boss_sauronAtk.f;
+  ctx.save();
+
+  if(boss_sauronAtk.type==='physical'){
+    // Dark Strike — dark energy bolt from right to left
+    if(f<=12){
+      const prog=(f-1)/11;
+      const ax=boss_beX+10-(prog*180);
+      ctx.globalAlpha=Math.max(0,1-f/12);
+      r(ax,boss_bpY+30,60,6,'#440000'); r(ax+10,boss_bpY+28,40,10,'#660000');
+      r(ax+20,boss_bpY+30,20,6,'#880000');
+    }
+    if(f>=10&&f<=22){
+      const age=f-10;
+      ctx.globalAlpha=Math.max(0,1-age/12);
+      ctx.fillStyle='#cc2200';
+      ctx.beginPath(); ctx.arc(boss_bpX+22,boss_bpY+35,16-age,0,Math.PI*2); ctx.fill();
+    }
+  } else if(boss_sauronAtk.type==='magic'){
+    // Eye of Flame — expanding ring + fireballs
+    if(f<=18){
+      const age=f;
+      for(let ring=0;ring<3;ring++){
+        const rAge=age-ring*4;
+        if(rAge<0) continue;
+        ctx.globalAlpha=Math.max(0,1-rAge/14)*0.8;
+        ctx.strokeStyle=ring===0?'#ff4400':ring===1?'#ff8800':'#ffcc00';
+        ctx.lineWidth=3-ring;
+        ctx.beginPath(); ctx.arc(boss_bpX+22,boss_bpY+35,rAge*7+10,0,Math.PI*2); ctx.stroke();
+      }
+      // fireballs
+      if(f>6){
+        const fAge=f-6;
+        for(let i=0;i<5;i++){
+          const angle=(i/5)*Math.PI*2+fAge*0.1;
+          const rad=20+fAge*3;
+          const fx=boss_bpX+22+Math.cos(angle)*rad;
+          const fy=boss_bpY+35+Math.sin(angle)*rad;
+          ctx.globalAlpha=Math.max(0,1-fAge/12);
+          ctx.fillStyle='#ff6600';
+          ctx.beginPath(); ctx.arc(fx,fy,4,0,Math.PI*2); ctx.fill();
+        }
+      }
+    }
+  } else if(boss_sauronAtk.type==='poison'){
+    // Black Breath — dark fog spreading
+    if(f<=20){
+      ctx.globalAlpha=Math.min(0.7,(f/10)*0.7)*(1-f/20)*2;
+      ctx.fillStyle='#110808';
+      ctx.fillRect(0,boss_bpY+10,W,50);
+      ctx.fillStyle='rgba(50,0,50,0.4)';
+      ctx.fillRect(boss_bpX-10,boss_bpY+5,80,60);
+    }
+  } else if(boss_sauronAtk.type==='ultimate'){
+    // One Ring Pulse — EVERYTHING glows gold
+    if(f<=24){
+      const age=f;
+      ctx.globalAlpha=Math.sin((age/24)*Math.PI)*0.7;
+      ctx.fillStyle='#ffcc00';
+      ctx.fillRect(0,0,W,H);
+      // ring expanding
+      ctx.globalAlpha=Math.max(0,1-age/24)*0.9;
+      ctx.strokeStyle='#ffaa00';
+      ctx.lineWidth=4;
+      ctx.beginPath(); ctx.arc(boss_beX+36,boss_beY+53,age*6,0,Math.PI*2); ctx.stroke();
+      ctx.strokeStyle='#ffee88';
+      ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(boss_beX+36,boss_beY+53,age*6+10,0,Math.PI*2); ctx.stroke();
+    }
+  }
+
+  ctx.globalAlpha=1; ctx.restore();
+  if(boss_sauronAtk.f>=28){ boss_sauronAtk.on=false; boss_sauronAtk.f=0; }
+}
+
+// ---- BOTTOM PANEL ----
+const boss_PY = 155;
+function boss_pokeBox(x,y,w,h){
+  r(x+3,y+3,w,h,'#000');
+  r(x,y,w,h,'#1a0d04');
+  r(x,y,w,3,'#cc2200'); r(x,y,w,1,'#ff3300');
+  r(x,y+h-3,w,3,'#330800'); r(x,y+h-1,w,1,'#110200');
+  r(x,y,3,h,'#aa2200'); r(x,y,1,h,'#dd3300');
+  r(x+w-3,y,3,h,'#330800'); r(x+w-1,y,1,h,'#110200');
+  r(x+3,y+3,w-6,h-6,'#150a02');
+  r(x+3,y+3,w-6,1,'#2a1408');
+}
+
+function boss_drawPanel(){
+  if(boss_BS.phase==='menu') boss_drawMenu();
+  else if(boss_BS.phase==='satchel') boss_drawSatchel();
+  else boss_drawMsg();
+}
+
+function boss_drawMsg(){
+  boss_pokeBox(4,boss_PY+4,W-8,H-boss_PY-8);
+  const msg=boss_BS.msgCurrent;
+  if(!msg) return;
+  if(boss_btypeIdx<msg.length){ boss_btypeTimer++; if(boss_btypeTimer%2===0) boss_btypeIdx++; }
+  else boss_BS.msgDone=true;
+  const vis=msg.slice(0,boss_btypeIdx);
+  const words=vis.split(' ');
+  let l1='',l2='';
+  for(const w of words){ if((l1+w).length<=26) l1+=(l1?' ':'')+w; else l2+=(l2?' ':'')+w; }
+  txt(l1,14,boss_PY+20,'#e8e0cc',8);
+  if(l2) txt(l2,14,boss_PY+34,'#e8e0cc',8);
+  if(boss_BS.msgDone&&Math.floor(boss_bt/18)%2===0){
+    ctx.fillStyle='#e8e0cc'; ctx.font='8px "Press Start 2P"'; ctx.textAlign='center';
+    ctx.fillText('▼',W/2,H-10);
+  }
+}
+
+function boss_drawMenu(){
+  boss_pokeBox(4,boss_PY+4,W-8,H-boss_PY-8);
+  const bx=4,by=boss_PY+4,bw=W-8,bh=H-boss_PY-8;
+  txt('Choose your',bx+10,by+18,'#e8e0cc',8);
+  txt('fate...',bx+10,by+32,'#e8e0cc',8);
+  r(W/2+10,by+6,1,bh-12,'#553300');
+  const items=['STRIKE','SORCERY','SATCHEL'];
+  const rx=W/2+22;
+  for(let i=0;i<3;i++){
+    const iy=by+16+i*16, sel=boss_BS.menuSel===i;
+    ctx.font='8px "Press Start 2P"'; ctx.textAlign='left';
+    if(sel){ ctx.fillStyle='#e8e0cc'; ctx.fillText('►',rx,iy); }
+    ctx.fillStyle=sel?'#ffffff':'#bbaa99';
+    ctx.fillText(items[i],rx+14,iy);
+  }
+}
+
+function boss_drawSatchel(){
+  boss_pokeBox(4,boss_PY+4,W-8,H-boss_PY-8);
+  const bx=4,by=boss_PY+4,bw=W-8,bh=H-boss_PY-8;
+  ctx.fillStyle='#cc8844'; ctx.font='8px "Press Start 2P"'; ctx.textAlign='left';
+  ctx.fillText('SATCHEL',bx+10,by+14);
+  r(bx+4,by+18,bw-8,1,'#553300');
+  for(let i=0;i<boss_BITEMS_BOSS.length;i++){
+    const iy=by+30+i*18, sel=boss_BS.satchelSel===i, empty=boss_BITEMS_BOSS[i].count<=0;
+    ctx.font='8px "Press Start 2P"'; ctx.textAlign='left';
+    if(sel&&!empty){ ctx.fillStyle='#e8e0cc'; ctx.fillText('►',bx+10,iy); }
+    ctx.fillStyle=empty?'#554433':sel?'#ffffff':'#bbaa99';
+    ctx.fillText(boss_BITEMS_BOSS[i].name,bx+24,iy);
+    ctx.fillStyle=empty?'#443322':'#aa8866';
+    ctx.fillText('x'+boss_BITEMS_BOSS[i].count,bx+bw-30,iy);
+  }
+  r(bx+4,by+bh-24,bw-8,1,'#553300');
+  const si=boss_BITEMS_BOSS[boss_BS.satchelSel];
+  if(si){ ctx.fillStyle='#887766'; ctx.font='7px "Press Start 2P"'; ctx.textAlign='left'; ctx.fillText(si.desc,bx+10,by+bh-10); }
+  ctx.fillStyle='#554433'; ctx.font='7px "Press Start 2P"'; ctx.textAlign='right';
+  ctx.fillText('[X] back',bx+bw-8,by+14);
+}
+
+// ---- LOGIC ----
+function boss_qMsg(m){ boss_BS.msgQueue.push(m); }
+function boss_nextMsg(){
+  if(boss_BS.msgQueue.length){ boss_BS.msgCurrent=boss_BS.msgQueue.shift(); boss_btypeIdx=0; boss_btypeTimer=0; boss_BS.msgDone=false; boss_BS.phase='msg'; }
+  else boss_BS.phase='menu';
+}
+
+function boss_updateSauronPhase(){
+  const ratio = boss_SAURON.hp / boss_SAURON.maxhp;
+  const newPhase = ratio>0.6?1:ratio>0.3?2:3;
+  if(newPhase>boss_SAURON.phase){
+    boss_SAURON.phase=newPhase;
+    boss_screenShake=20;
+    boss_spawnParticles(boss_beX+36,boss_beY+30,30,['#ff4400','#ff8800','#ffcc00'],3);
+    if(newPhase===2) boss_qMsg('Sauron enrages! Phase II!');
+    if(newPhase===3) boss_qMsg('The One Ring glows! Phase III!');
+  }
+}
+
+function boss_doPlayerStrike(){
+  const bonus=boss_bossBoostActive?10:0;
+  if(boss_bossBoostActive) boss_bossBoostActive=false;
+  const dmg=Math.max(1,boss_PLAYER.atk+bonus-boss_SAURON.def+Math.floor(Math.random()*4));
+  boss_SAURON.hp=Math.max(0,boss_SAURON.hp-dmg);
+  boss_BS.shakeE=12; boss_BS.flashE=14;
+  boss_bslash.on=true; boss_bslash.x=boss_beX; boss_bslash.y=boss_beY+10; boss_bslash.f=0;
+  boss_spawnParticles(boss_beX+30,boss_beY+30,12,['#ffffff','#ffcc44','#ff8800'],2.5);
+  boss_qMsg(`${boss_PLAYER.name} strikes!`);
+  boss_qMsg(`Sauron took ${dmg} damage!`);
+  boss_updateSauronPhase();
+  if(boss_SAURON.hp<=0){ boss_qMsg('Sauron is defeated!'); boss_qMsg('The One Ring is destroyed!'); return; }
+  setTimeout(()=>{ boss_doSauronAttack(); boss_nextMsg(); }, 1000);
+}
+
+function boss_doSauronAttack(){
+  // Pick move based on phase
+  const movePool = boss_SAURON.phase===3
+    ? [0,1,2,3,3] // more ultimates in phase 3
+    : boss_SAURON.phase===2
+    ? [0,1,2,3]
+    : [0,1,2];
+  const moveIdx = movePool[Math.floor(Math.random()*movePool.length)];
+  const move = boss_SAURON.moves[moveIdx];
+
+  // Phase bonus
+  const phaseBonus = (boss_SAURON.phase-1)*2;
+  const dmg = Math.max(1, move.dmg + phaseBonus - boss_PLAYER.def + Math.floor(Math.random()*4));
+  boss_PLAYER.hp = Math.max(0, boss_PLAYER.hp-dmg);
+  boss_BS.shakeP=12; boss_BS.flashP=14;
+  boss_screenShake=6;
+
+  boss_sauronAtk.on=true; boss_sauronAtk.type=move.type; boss_sauronAtk.f=0;
+  boss_spawnParticles(boss_bpX+22,boss_bpY+35,10,['#cc2200','#880000','#ff4400'],2);
+
+  boss_qMsg(`Sauron used ${move.msg}!`);
+  boss_qMsg(`${boss_PLAYER.name} took ${dmg} damage!`);
+  if(boss_PLAYER.hp<=0) boss_qMsg(`${boss_PLAYER.name} has fallen...`);
+}
+
+function boss_useBossItem(){
+  const item=boss_BITEMS_BOSS[boss_BS.satchelSel];
+  if(!item||item.count<=0){ boss_qMsg('None left!'); boss_BS.phase='menu'; boss_nextMsg(); return; }
+  item.count--;
+  if(item.heal){ boss_PLAYER.hp=Math.min(boss_PLAYER.maxhp,boss_PLAYER.hp+item.heal); boss_qMsg('Used '+item.name+'!'); boss_qMsg('Restored '+item.heal+' HP!'); }
+  else if(item.boost){ boss_bossBoostActive=true; boss_qMsg('Used '+item.name+'!'); boss_qMsg('Next strike +10 dmg!'); }
+  boss_BS.phase='msg';
+  if(boss_SAURON.hp>0) setTimeout(()=>{ boss_doSauronAttack(); boss_nextMsg(); },900);
+  boss_nextMsg();
+}
+
+function boss_doAction(){
+  if(boss_BS.menuSel===0){ boss_doPlayerStrike(); boss_nextMsg(); }
+  else if(boss_BS.menuSel===1){
+    if(boss_PLAYER.mp>=4){ boss_PLAYER.mp-=4; boss_PLAYER.hp=Math.min(boss_PLAYER.maxhp,boss_PLAYER.hp+16); boss_qMsg('Aragorn calls upon Anduril!'); boss_qMsg('Restored 12 HP!'); }
+    else boss_qMsg('Not enough MP!');
+    if(boss_SAURON.hp>0) setTimeout(()=>{ boss_doSauronAttack(); boss_nextMsg(); },900);
+    boss_nextMsg();
+  } else {
+    boss_BS.phase='satchel'; boss_BS.satchelSel=0;
+  }
+}
+
+// ---- INPUT ----
+
+canvas.addEventListener('click',e=>{
+  const rc=canvas.getBoundingClientRect();
+  const cx2=(e.clientX-rc.left)*(W/rc.width), cy2=(e.clientY-rc.top)*(H/rc.height);
+  if(boss_BS.phase==='msg'&&boss_BS.msgDone){ boss_nextMsg(); return; }
+  if(boss_BS.phase==='satchel'){
+    const iy0=boss_PY+4+30;
+    for(let i=0;i<boss_BITEMS_BOSS.length;i++){
+      if(cx2>=4&&cx2<=W-4&&cy2>=iy0+i*18-10&&cy2<=iy0+i*18+8){ boss_BS.satchelSel=i; boss_useBossItem(); return; }
+    }
+    boss_BS.phase='menu'; return;
+  }
+  if(boss_BS.phase!=='menu') return;
+  const rx=W/2+22, startY=boss_PY+4+16, gap=16;
+  for(let i=0;i<3;i++){
+    if(cx2>=rx&&cx2<=W-8&&cy2>=startY+i*gap-10&&cy2<=startY+i*gap+6){ boss_BS.menuSel=i; boss_doAction(); return; }
+  }
+});
+
+// ---- INTRO SEQUENCE ----
+function boss_startBossIntro(){
+  boss_qMsg('You stand before the Dark Lord...');
+  boss_qMsg('SAURON, the Enemy of the Free.');
+  boss_qMsg('The One Ring must be destroyed!');
+  boss_nextMsg();
+}
+
+
+// ---- VICTORY CINEMATIC ----
+const boss_cinematic = {
+  active: false,
+  scene: 0,   // 0-5
+  timer: 0,
+  fadeIn: 0,
+};
+
+// Scene durations in frames (~60fps)
+const boss_SCENE_DUR = [220, 260, 240, 300, 240, 999];
+
+const boss_SCENE_LINES = [
+  // Scene 0: Sauron falls
+  ['The Dark Lord screams...', 'His power shatters.'],
+  // Scene 1: Barad-dur collapses
+  ['Barad-dur crumbles.', 'The age of Shadow ends.'],
+  // Scene 2: Sky clears
+  ['The clouds of Mordor part.', 'Light returns to Middle-Earth.'],
+  // Scene 3: Frodo & Sam
+  ["It's gone, Sam.", "It's finally over."],
+  // Scene 4: Map pan
+  ['The Free Peoples rejoice.', 'Middle-Earth is saved.'],
+  // Scene 5: The End
+  ['', 'THE END'],
+];
+
+function boss_drawCinematic(){
+  boss_cinematic.timer++;
+  const sc  = boss_cinematic.scene;
+  const dur = boss_SCENE_DUR[sc];
+  const prog = boss_cinematic.timer / dur;
+  // fade in/out
+  const fadeInAlpha  = Math.min(1, boss_cinematic.timer / 30);
+  const fadeOutAlpha = sc < 5 ? Math.max(0, 1 - (boss_cinematic.timer - (dur-30)) / 30) : 1;
+  const alpha = Math.min(fadeInAlpha, fadeOutAlpha);
+
+  ctx.save();
+
+  if(sc === 0) boss_drawScene0(prog, alpha);
+  else if(sc === 1) boss_drawScene1(prog, alpha);
+  else if(sc === 2) boss_drawScene2(prog, alpha);
+  else if(sc === 3) boss_drawScene3(prog, alpha);
+  else if(sc === 4) boss_drawScene4(prog, alpha);
+  else if(sc === 5) boss_drawScene5(prog, alpha);
+
+  // Subtitles
+  ctx.globalAlpha = alpha * 0.95;
+  const lines = boss_SCENE_LINES[sc];
+  const by = H - 52;
+  if(lines[0] || lines[1]){
+    r(0, by-4, W, 56, 'rgba(0,0,0,0.75)');
+    r(0, by-5, W, 1, 'rgba(180,100,0,0.5)');
+  }
+  ctx.font='7px "Press Start 2P"';
+  ctx.textAlign='center';
+  if(lines[0]){ ctx.fillStyle='#e8e0cc'; ctx.fillText(lines[0], W/2, by+10); }
+  if(lines[1]){
+    const col = sc===5 ? '#ffcc00' : '#e8e0cc';
+    const sz  = sc===5 ? 10 : 7;
+    ctx.font=sz+'px "Press Start 2P"';
+    ctx.fillStyle=col;
+    if(sc===5){
+      ctx.shadowColor='rgba(255,180,0,0.8)'; ctx.shadowBlur=10;
+    }
+    ctx.fillText(lines[1], W/2, by+(sc===5?28:26));
+    ctx.shadowBlur=0;
+  }
+
+  // Skip hint
+  ctx.globalAlpha=0.35;
+  ctx.fillStyle='#887755';
+  ctx.font='5px "Press Start 2P"';
+  ctx.textAlign='right';
+  ctx.fillText('[ENTER] skip', W-6, H-6);
+
+  ctx.restore();
+
+  // Advance scene
+  if(boss_cinematic.timer >= dur){
+    boss_cinematic.scene++;
+    boss_cinematic.timer=0;
+    if(boss_cinematic.scene >= boss_SCENE_DUR.length){
+      boss_cinematic.active=false;
+      // Game over — show restart
+    }
+  }
+}
+
+// ---- SCENE 0: Sauron disintegrates ----
+function boss_drawScene0(prog, alpha){
+  ctx.globalAlpha=alpha;
+  // BG — deep red fading to black
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#000000');
+  bg.addColorStop(1,`rgba(${Math.floor(60*(1-prog))},0,0,1)`);
+  ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+
+  // Sauron silhouette cracking
+  const sx=W/2-36, sy=20;
+  ctx.globalAlpha=alpha*(1-prog*0.9);
+  boss_drawSauron(sx,sy);
+
+  // Cracks of light spreading
+  ctx.globalAlpha=alpha*Math.min(1,prog*3);
+  const crackCount=8;
+  for(let i=0;i<crackCount;i++){
+    const ang=(i/crackCount)*Math.PI*2;
+    const len=20+prog*60;
+    const cx2=sx+36, cy2=sy+40;
+    ctx.strokeStyle=`rgba(255,${Math.floor(100+prog*155)},0,${0.6+0.4*Math.sin(boss_bt*0.2+i)})`;
+    ctx.lineWidth=1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx2,cy2);
+    ctx.lineTo(cx2+Math.cos(ang)*len, cy2+Math.sin(ang)*len);
+    ctx.stroke();
+  }
+
+  // explosion boss_particles from center
+  if(prog>0.5){
+    const age=(prog-0.5)*2;
+    boss_spawnParticles(sx+36,sy+40,1,['#ff4400','#ff8800','#ffcc00','#ffffff'],3+age*2);
+  }
+}
+
+// ---- SCENE 1: Barad-dur collapses ----
+function boss_drawScene1(prog, alpha){
+  ctx.globalAlpha=alpha;
+  // dark sky with dust
+  r(0,0,W,H,'#050000');
+  ctx.fillStyle=`rgba(60,20,0,${0.3+prog*0.4})`;
+  ctx.fillRect(0,0,W,H);
+
+  // tower falling
+  const towerDrop = prog*80;
+  const tilt = prog * 0.3;
+  const tx=W/2, ty=20+towerDrop;
+
+  ctx.save();
+  ctx.translate(tx, ty+100);
+  ctx.rotate(tilt);
+  ctx.translate(-tx, -(ty+100));
+
+  // draw tower
+  ctx.fillStyle='#0a0000';
+  r(tx-8,ty,16,100,'#080000');
+  r(tx-6,ty,12,100,'#0c0000');
+  r(tx-4,ty-20,8,24,'#0a0000');
+  // battlements
+  for(let i=-3;i<=3;i+=2) r(tx+i*3-2,ty-4,3,6,'#060000');
+  // eye (flickering off)
+  if(prog<0.5){
+    const ey=Math.floor((1-prog*2)*180);
+    ctx.fillStyle=`rgb(${ey},0,0)`;
+    ctx.beginPath(); ctx.arc(tx,ty-10,4*(1-prog*2),0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+
+  // dust clouds at base
+  for(let i=0;i<6;i++){
+    const dx=(i-3)*20+Math.sin(boss_bt*0.1+i)*10;
+    const dy=H-40+i*5;
+    const dustA=Math.min(1,prog*3)*0.5;
+    ctx.fillStyle=`rgba(80,40,10,${dustA})`;
+    ctx.beginPath(); ctx.arc(tx+dx,dy,10+prog*20+i*5,0,Math.PI*2); ctx.fill();
+  }
+
+  // debris chunks flying
+  if(prog>0.3){
+    const debrisAge=(prog-0.3)/0.7;
+    const chunks=[{dx:2,dy:-3},{dx:-2.5,dy:-2},{dx:3,dy:-1},{dx:-1.5,dy:-3.5},{dx:2.5,dy:-2.5}];
+    for(const ch of chunks){
+      const bx2=tx+ch.dx*debrisAge*60, by2=(H/2)+ch.dy*debrisAge*40+debrisAge*debrisAge*30*5;
+      ctx.fillStyle='#1a0c00';
+      ctx.fillRect(bx2,by2,6+Math.random()*4,5+Math.random()*4);
+    }
+  }
+}
+
+// ---- SCENE 2: Sky clears ----
+function boss_drawScene2(prog, alpha){
+  ctx.globalAlpha=alpha;
+  // sky transition: dark red → dawn blue
+  const r1=Math.floor(10+prog*40), g1=Math.floor(prog*30), b1=Math.floor(prog*60);
+  const r2=Math.floor(20+prog*80), g2=Math.floor(10+prog*60), b2=Math.floor(prog*100);
+  const sky2=ctx.createLinearGradient(0,0,0,H*0.7);
+  sky2.addColorStop(0,`rgb(${r1},${g1},${b1})`);
+  sky2.addColorStop(1,`rgb(${r2},${g2},${b2})`);
+  ctx.fillStyle=sky2; ctx.fillRect(0,0,W,H);
+
+  // sun rising
+  const sunY=H*0.4 - prog*H*0.3;
+  const sunR=8+prog*12;
+  const sunGlow=ctx.createRadialGradient(W/2,sunY,sunR*0.3,W/2,sunY,sunR*4);
+  sunGlow.addColorStop(0,`rgba(255,220,120,${prog*0.7})`);
+  sunGlow.addColorStop(0.4,`rgba(255,150,30,${prog*0.3})`);
+  sunGlow.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=sunGlow; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=`rgba(255,240,180,${prog})`;
+  ctx.beginPath(); ctx.arc(W/2,sunY,sunR,0,Math.PI*2); ctx.fill();
+
+  // Light rays
+  ctx.globalAlpha=alpha*prog*0.15;
+  for(let i=0;i<8;i++){
+    const ang=(-0.8+i*0.22)*Math.PI;
+    const len=120;
+    ctx.fillStyle='#ffe880';
+    ctx.beginPath();
+    ctx.moveTo(W/2,sunY);
+    ctx.lineTo(W/2+Math.cos(ang-0.05)*len, sunY+Math.sin(ang-0.05)*len);
+    ctx.lineTo(W/2+Math.cos(ang+0.05)*len, sunY+Math.sin(ang+0.05)*len);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.globalAlpha=alpha;
+
+  // rolling green hills below
+  ctx.fillStyle=`rgba(40,${Math.floor(60+prog*60)},20,${prog})`;
+  ctx.beginPath(); ctx.moveTo(0,H);
+  for(let x=0;x<=W;x+=8){
+    ctx.lineTo(x, H*0.65+Math.sin(x*0.025)*20+Math.sin(x*0.05)*10);
+  }
+  ctx.lineTo(W,H); ctx.closePath(); ctx.fill();
+}
+
+// ---- SCENE 3: Frodo & Sam ----
+function boss_drawScene3(prog, alpha){
+  ctx.globalAlpha=alpha;
+  // warm dawn background
+  const sky3=ctx.createLinearGradient(0,0,0,H);
+  sky3.addColorStop(0,'#1a1a3a'); sky3.addColorStop(0.5,'#4a3a5a'); sky3.addColorStop(1,'#2a2a1a');
+  ctx.fillStyle=sky3; ctx.fillRect(0,0,W,H);
+  // ground
+  ctx.fillStyle='#1a1a08'; ctx.fillRect(0,H*0.6,W,H*0.4);
+  ctx.fillStyle='#2a2a10'; ctx.fillRect(0,H*0.6,W,4);
+
+  // Draw Frodo (left, facing right)
+  const frodoBob = Math.sin(boss_bt*0.05)*1.5;
+  boss_drawHobbit(W/2-28, H*0.55+frodoBob, '#4a6830', '#c8a870', '#8b4a10', false);
+  // Draw Sam (right, facing left, mirrored feel)
+  const samBob = Math.sin(boss_bt*0.05+1)*1.5;
+  boss_drawHobbit(W/2+10, H*0.55+samBob, '#6a5030', '#d8b880', '#5a3010', true);
+
+  // Mount Doom glow in BG (fading)
+  const glowA=(1-prog)*0.4;
+  ctx.fillStyle=`rgba(180,40,0,${glowA})`;
+  ctx.beginPath(); ctx.arc(W/2,H*0.3,40,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle=`rgba(255,80,0,${glowA*0.5})`;
+  ctx.beginPath(); ctx.arc(W/2,H*0.3,20,0,Math.PI*2); ctx.fill();
+
+  // Stars appearing as scene progresses
+  if(prog>0.3){
+    const starA=(prog-0.3)/0.7*0.6;
+    ctx.fillStyle=`rgba(255,255,220,${starA})`;
+    const stars=[[40,20],[80,40],[160,15],[220,30],[280,45],[100,55],[200,50]];
+    for(const [sx,sy] of stars){
+      const twinkle=0.5+0.5*Math.sin(boss_bt*0.1+sx);
+      ctx.globalAlpha=alpha*starA*twinkle;
+      ctx.fillRect(sx,sy,1.5,1.5);
+    }
+    ctx.globalAlpha=alpha;
+  }
+}
+
+function boss_drawHobbit(x, y, cloakCol, skinCol, hairCol, flip){
+  ctx.save();
+  if(flip){ ctx.translate(x*2+20,0); ctx.scale(-1,1); }
+  // cloak
+  r(x+2,y+8,14,20,cloakCol);
+  r(x+1,y+10,16,18,cloakCol);
+  r(x+4,y+6,10,4,'#' + (parseInt(cloakCol.slice(1),16)+0x101010).toString(16).padStart(6,'0').slice(-6));
+  // legs (hobbit feet — big!)
+  r(x+3,y+26,5,8,'#2a1808'); r(x+9,y+26,5,8,'#2a1808');
+  r(x+2,y+32,6,4,'#3a2810'); r(x+8,y+32,7,4,'#3a2810'); // big feet
+  // head
+  r(x+4,y+0,10,9,skinCol);
+  r(x+3,y+1,12,7,skinCol);
+  // hair (curly)
+  r(x+3,y+0,10,3,hairCol);
+  r(x+2,y+1,3,5,hairCol);
+  r(x+13,y+1,3,5,hairCol);
+  // eyes
+  r(x+6,y+4,2,2,'#1a0808');
+  r(x+10,y+4,2,2,'#1a0808');
+  // smile
+  r(x+6,y+7,5,1,'#8a5040');
+  ctx.restore();
+}
+
+// ---- SCENE 4: Middle-Earth map ----
+function boss_drawScene4(prog, alpha){
+  ctx.globalAlpha=alpha;
+  r(0,0,W,H,'#0a0e08');
+
+  // Simple stylized map of Middle-Earth
+  ctx.fillStyle='#1a2a10';
+  ctx.beginPath();
+  // rough continent shape
+  const mapPoints=[[60,40],[120,20],[200,30],[260,50],[280,100],[260,150],[220,170],[180,160],[140,180],[100,160],[60,140],[40,100]];
+  ctx.moveTo(mapPoints[0][0],mapPoints[0][1]);
+  for(const [mx,my] of mapPoints) ctx.lineTo(mx,my);
+  ctx.closePath(); ctx.fill();
+
+  // location dots with labels
+  const locs=[
+    {x:80,  y:80,  name:'Shire',    col:'#88cc44'},
+    {x:130, y:70,  name:'Rivendell',col:'#44aacc'},
+    {x:160, y:100, name:'Moria',    col:'#886644'},
+    {x:190, y:120, name:'Rohan',    col:'#ccaa44'},
+    {x:220, y:140, name:'Mordor',   col:'#cc4422'},
+  ];
+  for(const loc of locs){
+    // pulse
+    const pulseR=3+Math.sin(boss_bt*0.08+loc.x)*1.5;
+    ctx.fillStyle=loc.col.replace(')',`,0.3)`).replace('rgb(','rgba(');
+    ctx.beginPath(); ctx.arc(loc.x,loc.y,pulseR+4,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle=loc.col;
+    ctx.beginPath(); ctx.arc(loc.x,loc.y,3,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='rgba(220,210,180,0.8)';
+    ctx.font='5px "Press Start 2P"';
+    ctx.textAlign='center';
+    ctx.fillText(loc.name,loc.x,loc.y-8);
+  }
+
+  // Peace spreading — light pulse from Mordor going outward
+  const peaceR=prog*200;
+  const peaceGlow=ctx.createRadialGradient(220,140,0,220,140,peaceR);
+  peaceGlow.addColorStop(0,'rgba(255,220,100,0)');
+  peaceGlow.addColorStop(0.7,`rgba(180,220,100,${0.1*(1-prog)})`);
+  peaceGlow.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=peaceGlow; ctx.fillRect(0,0,W,H);
+
+  // Title
+  ctx.fillStyle=`rgba(200,180,120,${Math.min(1,prog*3)})`;
+  ctx.font='6px "Press Start 2P"';
+  ctx.textAlign='center';
+  ctx.fillText('MIDDLE-EARTH', W/2, H-30);
+}
+
+// ---- SCENE 5: THE END ----
+function boss_drawScene5(prog, alpha){
+  // fade to black then show text
+  const bgA=Math.min(1,prog*2);
+  r(0,0,W,H,'#000000');
+
+  if(prog>0.2){
+    const textA=Math.min(1,(prog-0.2)/0.3);
+    ctx.globalAlpha=alpha*textA;
+
+    // decorative ring above text
+    const ringPulse=0.6+0.4*Math.sin(boss_bt*0.06);
+    ctx.strokeStyle=`rgba(255,180,0,${ringPulse*0.7})`;
+    ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(W/2,H/2-40,18,0,Math.PI*2); ctx.stroke();
+    ctx.strokeStyle=`rgba(255,220,80,${ringPulse*0.4})`;
+    ctx.lineWidth=1;
+    ctx.beginPath(); ctx.arc(W/2,H/2-40,24,0,Math.PI*2); ctx.stroke();
+    // ring fill
+    ctx.fillStyle=`rgba(255,160,0,${ringPulse*0.15})`;
+    ctx.beginPath(); ctx.arc(W/2,H/2-40,18,0,Math.PI*2); ctx.fill();
+
+    // "One Ring" elvish inscription feel
+    ctx.fillStyle=`rgba(200,150,50,${textA*0.6})`;
+    ctx.font='5px "Press Start 2P"';
+    ctx.textAlign='center';
+    ctx.fillText('~ ash nazg durbatuluk ~',W/2,H/2-15);
+
+    // Press any key
+    if(prog>0.7){
+      const blinkA=(Math.floor(boss_bt/25)%2)===0 ? textA : 0;
+      ctx.fillStyle=`rgba(180,160,100,${blinkA})`;
+      ctx.font='6px "Press Start 2P"';
+      ctx.fillText('press any key',W/2,H/2+50);
+    }
+  }
+}
+
+// ---- MAIN LOOP ----
+let boss_t=0;
+function bossLoop(){
+  boss_t++; boss_bt++;
+
+  // If boss_cinematic active, only draw boss_cinematic — nothing else
+  if(boss_cinematic.active){
+    ctx.clearRect(0,0,W,H);
+    boss_updateParticles();
+    boss_drawCinematic();
+    // rAF handled by main loop;
+    return;
+  }
+
+  boss_updateParticles();
+
+  // Screen shake
+  let sx=0, sy=0;
+  if(boss_screenShake>0){
+    sx=Math.sin(boss_screenShake*2.3)*boss_screenShake*0.5;
+    sy=Math.cos(boss_screenShake*3.1)*boss_screenShake*0.3;
+    boss_screenShake--;
+  }
+
+  ctx.save();
+  if(sx||sy) ctx.translate(Math.round(sx),Math.round(sy));
+
+  ctx.clearRect(-10,-10,W+20,H+20);
+  boss_drawBossBackground();
+
+  // Sauron
+  boss_beX=180; boss_beY=15;
+  ctx.fillStyle='rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(boss_beX+36,boss_beY+92,28,7,0,0,Math.PI*2); ctx.fill();
+  boss_drawSauron(boss_beX,boss_beY);
+
+  // Player (shake)
+  const spX=boss_BS.shakeP>0?Math.sin(boss_BS.shakeP*2.1)*5*(boss_BS.shakeP/12):0;
+  const spY=boss_BS.shakeP>0?Math.cos(boss_BS.shakeP*3.3)*2*(boss_BS.shakeP/12):0;
+  if(boss_BS.shakeP>0) boss_BS.shakeP--;
+  boss_bpX=12+spX; boss_bpY=82+spY;
+  ctx.fillStyle='rgba(0,0,0,0.3)';
+  ctx.beginPath(); ctx.ellipse(boss_bpX+22,boss_bpY+70,16,4,0,0,Math.PI*2); ctx.fill();
+  boss_drawHeroBack(boss_bpX,boss_bpY);
+
+  // Enemy shake
+  const seX=boss_BS.shakeE>0?Math.sin(boss_BS.shakeE*2.1)*6*(boss_BS.shakeE/12):0;
+  const seY=boss_BS.shakeE>0?Math.cos(boss_BS.shakeE*3.3)*3*(boss_BS.shakeE/12):0;
+  if(boss_BS.shakeE>0) boss_BS.shakeE--;
+  boss_beX=180+seX; boss_beY=15+seY;
+
+  boss_drawParticles();
+  boss_drawBSlash();
+  boss_drawSauronAttack();
+  boss_drawBossCard();
+  boss_drawPlayerCard();
+  boss_drawPanel();
+
+  // Win/Lose
+  const won=boss_SAURON.hp<=0, lost=boss_PLAYER.hp<=0;
+  if(won&&!boss_BS._endCalled){
+    boss_BS._endCalled=true;
+    setTimeout(()=>{ boss_cinematic.active=true; boss_cinematic.scene=0; boss_cinematic.timer=0; }, 1400);
+  }
+  if(lost){
+    r(0,0,W,H,'rgba(0,0,0,0.7)');
+    ctx.shadowColor='#cc0000'; ctx.shadowBlur=16;
+    txtC('DARKNESS FALLS...',W/2,H/2-10,'#cc0000',9);
+    ctx.shadowBlur=0;
+    txtC('Press R to restart',W/2,H/2+16,'#886633',6);
+  }
+  if(boss_cinematic.active) boss_drawCinematic();
+
+  ctx.restore();
+  // rAF handled by main loop;
+}
+
+
+function initBoss() {
+  boss_SAURON.hp = boss_SAURON.maxhp;
+  boss_SAURON.phase = 1;
+  boss_PLAYER.hp = boss_PLAYER.maxhp;
+  boss_PLAYER.mp = boss_PLAYER.maxmp;
+  // Apply selected character stats
+  const charData = [
+    { name:'Aragorn', maxhp:45, maxmp:20, atk:10, def:4 },
+    { name:'Legolas', maxhp:36, maxmp:24, atk:12, def:2 },
+    { name:'Gimli',   maxhp:50, maxmp:10, atk:11, def:7 },
+  ];
+  const sel = charData[selectedChar >= 0 ? selectedChar : 0];
+  boss_PLAYER.name  = sel.name;
+  boss_PLAYER.maxhp = sel.maxhp; boss_PLAYER.hp = sel.maxhp;
+  boss_PLAYER.maxmp = sel.maxmp; boss_PLAYER.mp = sel.maxmp;
+  boss_PLAYER.atk   = sel.atk;
+  boss_PLAYER.def   = sel.def;
+  boss_BITEMS_BOSS[0].count = 3;
+  boss_BITEMS_BOSS[1].count = 2;
+  boss_bossBoostActive = false;
+  boss_BS.phase = 'msg';
+  boss_BS.menuSel = 0;
+  boss_BS.msgQueue = [];
+  boss_BS.msgCurrent = '';
+  boss_BS.msgDone = false;
+  boss_BS._endCalled = false;
+  boss_screenShake = 0;
+  boss_particles.length = 0;
+  boss_cinematic.active = false;
+  boss_cinematic.scene = 0;
+  boss_cinematic.timer = 0;
+  boss_bt = 0;
+  boss_btypeIdx = 0;
+  boss_btypeTimer = 0;
+  boss_bslash.on = false;
+  boss_sauronAtk.on = false;
+  boss_startBossIntro();
+}
+
+// ---- BOSS INPUT ----
+document.addEventListener('keydown', e => {
+  if(scene !== 'boss') return;
+  if(boss_cinematic.active){
+    if(e.key==='Enter'||e.key===' '||e.key==='z'){
+      if(boss_cinematic.scene>=5){ scene='title'; titleFrame=0; }
+      else{ boss_cinematic.scene++; boss_cinematic.timer=0; }
+    }
+    return;
+  }
+  if(boss_BS.phase==='msg'&&boss_BS.msgDone&&(e.key==='z'||e.key==='Enter'||e.key===' ')){ boss_nextMsg(); return; }
+  if(boss_BS.phase==='satchel'){
+    if(e.key==='ArrowUp'||e.key==='w') boss_BS.satchelSel=(boss_BS.satchelSel+boss_BITEMS_BOSS.length-1)%boss_BITEMS_BOSS.length;
+    if(e.key==='ArrowDown'||e.key==='s') boss_BS.satchelSel=(boss_BS.satchelSel+1)%boss_BITEMS_BOSS.length;
+    if(e.key==='z'||e.key==='Enter'||e.key===' ') boss_useBossItem();
+    if(e.key==='x'||e.key==='Escape') boss_BS.phase='menu';
+    return;
+  }
+  if(boss_BS.phase!=='menu') return;
+  if(e.key==='ArrowUp'||e.key==='w')   boss_BS.menuSel=(boss_BS.menuSel+2)%3;
+  if(e.key==='ArrowDown'||e.key==='s') boss_BS.menuSel=(boss_BS.menuSel+1)%3;
+  if(e.key==='z'||e.key==='Enter'||e.key===' ') boss_doAction();
+});
+
+canvas.addEventListener('click', e => {
+  if(scene !== 'boss') return;
+  const rc=canvas.getBoundingClientRect();
+  const cx2=(e.clientX-rc.left)*(W/rc.width), cy2=(e.clientY-rc.top)*(H/rc.height);
+  if(boss_cinematic.active){ boss_cinematic.scene++; boss_cinematic.timer=0; return; }
+  if(boss_BS.phase==='msg'&&boss_BS.msgDone){ boss_nextMsg(); return; }
+  if(boss_BS.phase!=='menu') return;
+  const rx=W/2+22, startY=boss_PY+4+16, gap=16;
+  for(let i=0;i<3;i++){
+    if(cx2>=rx&&cx2<=W-8&&cy2>=startY+i*gap-10&&cy2<=startY+i*gap+6){ boss_BS.menuSel=i; boss_doAction(); return; }
+  }
+});
+
+// ---- SCENE STATE ----
+let scene = 'title';   // 'title' | 'fade' | 'shire'
+let fadeAlpha = 0;     // 0=mordor, 1=shire
+
+// ---- SHIRE SCENE ----
+// Clouds
+const clouds = [];
+for (let i = 0; i < 6; i++) {
+  clouds.push({ x: Math.random() * W, y: 20 + Math.random() * 40, speed: 0.08 + Math.random() * 0.1, w: 24 + Math.floor(Math.random() * 30) });
+}
+
+// Fireflies
+const flies = [];
+for (let i = 0; i < 14; i++) {
+  flies.push({ x: Math.random() * W, y: 150 + Math.random() * 80, vx: (Math.random()-0.5)*0.4, vy: (Math.random()-0.5)*0.3, phase: Math.random()*Math.PI*2 });
+}
+
+function drawShire() {
+  // Sky: soft blue-green dusk
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0,   '#3a6b8a');
+  sky.addColorStop(0.4, '#6aab7a');
+  sky.addColorStop(0.7, '#8ec96a');
+  sky.addColorStop(1,   '#4a8a40');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+
+  // Sun (warm low sun)
+  const sunX = W * 0.78, sunY = 52;
+  const sunGlow = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 36);
+  sunGlow.addColorStop(0,   'rgba(255,240,160,0.9)');
+  sunGlow.addColorStop(0.4, 'rgba(255,200,80,0.4)');
+  sunGlow.addColorStop(1,   'rgba(255,180,0,0)');
+  ctx.fillStyle = sunGlow;
+  ctx.fillRect(sunX - 36, sunY - 36, 72, 72);
+  ctx.fillStyle = '#fff8c0';
+  ctx.fillRect(sunX - 5, sunY - 5, 10, 10);
+  ctx.fillStyle = '#ffee80';
+  ctx.fillRect(sunX - 4, sunY - 4, 8, 8);
+
+  // Pixel clouds
+  for (const c of clouds) {
+    c.x += c.speed;
+    if (c.x > W + 40) c.x = -40;
+    drawCloud(Math.round(c.x), Math.round(c.y), c.w);
+  }
+
+  // Far rolling hills (lightest)
+  ctx.fillStyle = '#7ab85a';
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 8) {
+    const y = 160 + Math.sin(x * 0.018) * 18 + Math.sin(x * 0.04 + 1) * 8;
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+
+  // Mid hills
+  ctx.fillStyle = '#5a9a40';
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 8) {
+    const y = 178 + Math.sin(x * 0.025 + 2) * 14 + Math.sin(x * 0.05) * 6;
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+
+  // Ground
+  ctx.fillStyle = '#4a8830';
+  ctx.fillRect(0, 210, W, H - 210);
+
+  // Path
+  ctx.fillStyle = '#c8a870';
+  ctx.beginPath();
+  ctx.moveTo(W/2 - 8, H);
+  ctx.quadraticCurveTo(W/2, 230, W/2 + 20, 210);
+  ctx.lineTo(W/2 + 28, 210);
+  ctx.quadraticCurveTo(W/2 + 8, 230, W/2, H);
+  ctx.closePath();
+  ctx.fill();
+
+  // Hobbit holes (3 of them)
+  drawHobbitHole(55,  205, 1.0);
+  drawHobbitHole(160, 200, 1.1);
+  drawHobbitHole(260, 207, 0.9);
+
+  // Trees
+  drawTree(30,  195, 14);
+  drawTree(100, 188, 18);
+  drawTree(220, 192, 15);
+  drawTree(295, 198, 12);
+
+  // Fireflies
+  for (const f of flies) {
+    f.x += f.vx; f.y += f.vy;
+    f.phase += 0.06;
+    if (f.x < 0) f.x = W; if (f.x > W) f.x = 0;
+    if (f.y < 150) f.y = 240; if (f.y > 260) f.y = 150;
+    const alpha = 0.4 + 0.6 * Math.abs(Math.sin(f.phase));
+    ctx.fillStyle = `rgba(220,255,120,${alpha})`;
+    ctx.fillRect(Math.round(f.x), Math.round(f.y), 2, 2);
+  }
+
+  // Characters
+  updateAndDrawChars();
+
+  // Stat tooltip (drawn last, on top of scanlines)
+  drawTooltip();
+
+  // Continue button (bottom right)
+  drawContinueBtn();
+}
+
+function drawCloud(x, y, w) {
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  const h = Math.floor(w * 0.4);
+  ctx.fillRect(x,          y + 4,  w,     h - 4);
+  ctx.fillRect(x + 4,      y,      w - 8, h);
+  ctx.fillRect(x + w/2-4,  y - 3,  8,     4);
+}
+
+function drawHobbitHole(cx, groundY, scale) {
+  const s = scale;
+  ctx.fillStyle = '#4a8830';
+  ctx.beginPath();
+  ctx.ellipse(cx, groundY, 28*s, 16*s, 0, Math.PI, 0);
+  ctx.fill();
+
+  ctx.fillStyle = '#2a1800';
+  ctx.beginPath();
+  ctx.ellipse(cx, groundY, 10*s, 12*s, 0, Math.PI, 0);
+  ctx.fill();
+
+  ctx.fillStyle = '#8b3a10';
+  ctx.beginPath();
+  ctx.ellipse(cx, groundY, 8*s, 10*s, 0, Math.PI, 0);
+  ctx.fill();
+
+  ctx.fillStyle = '#5a2008';
+  ctx.fillRect(cx - 1, groundY - 10*s, 2, 10*s);
+
+  ctx.fillStyle = '#ffcc00';
+  ctx.fillRect(cx + 3*s, groundY - 5*s, 2, 2);
+
+  for (const wx of [cx - 18*s, cx + 18*s]) {
+    ctx.fillStyle = '#1a0800';
+    ctx.beginPath();
+    ctx.arc(wx, groundY - 6, 4*s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffdd88';
+    ctx.beginPath();
+    ctx.arc(wx, groundY - 6, 3*s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#3a2010';
+  ctx.fillRect(cx + 12*s, groundY - 14*s, 4*s, 8*s);
+  const st = t * 0.015;
+  for (let i = 0; i < 3; i++) {
+    const sy = groundY - 15*s - i*5 - (st*8 % 15);
+    const alpha = 0.5 - i * 0.15;
+    ctx.fillStyle = `rgba(200,200,180,${alpha})`;
+    ctx.beginPath();
+    ctx.arc(cx + 14*s + Math.sin(st + i)*2, sy, 3 - i*0.5, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#6ab840';
+  for (let i = -2; i <= 2; i++) {
+    ctx.fillRect(cx + i*8*s - 2, groundY - 14*s + Math.abs(i)*2, 3, 4);
+  }
+}
+
+function drawTree(x, groundY, size) {
+  ctx.fillStyle = '#5a3010';
+  ctx.fillRect(x - 2, groundY - size*0.6, 4, size*0.6);
+  ctx.fillStyle = '#2a6820';
+  ctx.fillRect(x - size,     groundY - size*0.8,      size*2,   size*0.5);
+  ctx.fillStyle = '#3a8830';
+  ctx.fillRect(x - size*0.7, groundY - size*1.2,      size*1.4, size*0.5);
+  ctx.fillStyle = '#4aa840';
+  ctx.fillRect(x - size*0.4, groundY - size*1.55,     size*0.8, size*0.4);
+}
+
+// ---- MAIN LOOP ----
+function loop() {
+  t++;
+
+  if (scene === 'title') {
+    blinkTimer++;
+    if (blinkTimer > 40) { blinkTimer = 0; }
+
+    // Mordor sky
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0,   '#050000');
+    sky.addColorStop(0.3, '#1a0300');
+    sky.addColorStop(0.6, '#330800');
+    sky.addColorStop(1,   '#0a0000');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    const eyeY = 115;
+    const glow = ctx.createRadialGradient(W/2, eyeY, 10, W/2, eyeY, 80);
+    glow.addColorStop(0,   'rgba(255,100,0,0.35)');
+    glow.addColorStop(0.5, 'rgba(180,40,0,0.15)');
+    glow.addColorStop(1,   'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    drawMountains();
+    updateFires();
+    drawFires();
+    drawLava();
+    drawTower(W/2);
+    drawEye(W/2, eyeY, t * 0.04);
+    drawAshes();
+    drawTitle();
+    drawStartBtn();
+    drawScanlines();
+
+  } else if (scene === 'fade') {
+    // Draw Mordor underneath
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0,   '#050000');
+    sky.addColorStop(0.3, '#1a0300');
+    sky.addColorStop(0.6, '#330800');
+    sky.addColorStop(1,   '#0a0000');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+    drawMountains(); drawFires(); drawLava();
+    drawTower(W/2); drawEye(W/2, 115, t * 0.04);
+    drawScanlines();
+
+    // Draw Shire on top with increasing alpha
+    ctx.globalAlpha = fadeAlpha;
+    drawShire();
+    ctx.globalAlpha = 1;
+
+    fadeAlpha += 0.012;
+    if (fadeAlpha >= 1) { fadeAlpha = 1; scene = 'shire'; }
+
+  } else if (scene === 'shire') {
+    drawShire();
+  } else if (scene === 'overworld') {
+    overworldLoop();
+  } else if (scene === 'battle') {
+    battleLoop();
+  } else if (scene === 'boss') {
+    bossLoop();
+  }
+
+  requestAnimationFrame(loop);
+}
+
+// ---- TOUCHABLE START BUTTON ----
+function isOnStartBtn(mx, my) {
+  const bx = W/2, by = H - 68;
+  const pw = 134, ph = 26;
+  return mx >= bx - pw/2 && mx <= bx + pw/2 && my >= by - ph/2 && my <= by + ph/2;
+}
+
+function getCanvasPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = W / rect.width;
+  const scaleY = H / rect.height;
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
+}
+
+function handleStart() {
+  if (scene === 'title') { scene = 'fade'; fadeAlpha = 0; }
+}
+
+function isOnContinueBtn(mx, my) {
+  const bw = 88, bh = 18;
+  const bx = W - bw - 6, by = H - bh - 6;
+  return mx >= bx && mx <= bx+bw && my >= by && my <= by+bh;
+}
+
+
+function handleCharClick(mx, my) {
+  for (const c of CHARS) {
+    if (c.phase !== 'done') continue;
+    const hitR = 18;
+    if (Math.abs(mx - c.x) < hitR && Math.abs(my - (c.y - 16)) < hitR * 1.8) {
+      selectedChar = c.id;
+      resetIdle();
+      return;
+    }
+  }
+}
+
+function handleContinue() {
+  if (scene === 'shire' && selectedChar >= 0) { scene = 'overworld'; initOverworld(); }
+}
+
+canvas.addEventListener('click', e => {
+  const pos = getCanvasPos(e);
+  if (isOnStartBtn(pos.x, pos.y)) handleStart();
+  if (isOnContinueBtn(pos.x, pos.y)) handleContinue();
+  if (scene === 'shire') handleCharClick(pos.x, pos.y);
+});
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  const pos = getCanvasPos(e);
+  if (isOnStartBtn(pos.x, pos.y)) handleStart();
+  if (isOnContinueBtn(pos.x, pos.y)) handleContinue();
+  if (scene === 'shire') handleCharClick(pos.x, pos.y);
+});
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && scene === 'title') handleStart();
+  if (e.key === 'c' && scene === 'shire') handleContinue();
+});
+
+loop();
+</script>
+</body>
+</html>
